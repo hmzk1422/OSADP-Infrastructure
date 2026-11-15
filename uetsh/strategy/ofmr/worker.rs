@@ -1,32 +1,10 @@
-//! uets live strategy OFMR socket consumer
+//! OFMR-specific strategy worker adapter.
 //!
-//! This module handles the IPC Unix socket communication for the OFMR strategy.
-//! It supports playback mode (ofmr@pwf, ofmr@mc, ofmr@cpcv) where tick data
-//! is received via Unix domain socket from parquet data instead of connecting
-//! to the live Binance exchange.
-//!,
-//! Framing: `u32` LE length prefix + payload (max 1 MB). Each frame carries a
-//! per-symbol tick row; we decode it into a `FeatureRow`, run `compute` +
-//! `decide`, then submit resulting orders through the USD-M Futures connector.
-//!,
-//! On win32 (`cfg(not(unix))`) this is a compile-time stub so the crate
-//! builds everywhere; the live loop only runs on Unix.
-//! OFMR socket consumer — IPC Unix socket (`sockets/strategies/ofmr.sock`).
-//!
-//! Framing: `u32` LE length prefix + payload (max 1 MB). Each frame carries a
-//! per-symbol tick row; we decode it into a `FeatureRow`, run `compute` +
-//! `decide`, then submit resulting orders through the USD-M Futures connector.
-//!
-//! On win32 (`cfg(not(unix))`) this is a compile-time stub so the crate
-//! builds everywhere; the live loop only runs on Unix.
+//! UDS framing, generic execution policy, barriers, and order routing live in
+//! `uetsh::worker`; this module supplies OFMR features, decisions, and recovery.
 
 #[cfg(any(unix, test))]
-#[cfg(unix)]
-use crate::connectors::binance::BinanceFuturesTrade;
-#[cfg(any(unix, test))]
 use crate::core::feature::FeatureRow;
-#[cfg(unix)]
-use crate::core::order::OrderRequest;
 #[cfg(any(unix, test))]
 use crate::core::order::{Fill, Side};
 #[cfg(any(unix, test))]
@@ -40,8 +18,6 @@ use crate::core::strategy::Decision;
 #[cfg(any(unix, test))]
 use crate::core::strategy::Position;
 #[cfg(unix)]
-use crate::exchange::ExecutionConnector;
-#[cfg(unix)]
 use crate::strategy::ofmr::features::OfmrFeatures;
 #[cfg(unix)]
 use crate::strategy::ofmr::settings::Settings;
@@ -52,53 +28,21 @@ use crate::strategy::ofmr::{ComputeFeatures, StateBuilder};
 #[cfg(unix)]
 use crate::strategy::warmup::HistorySeedGate;
 #[cfg(any(unix, test))]
+use crate::worker::barriers::ActiveBarriers;
+#[cfg(test)]
+use crate::worker::executor::{ExecutionConfig, ExecutionMode, quantity_for_capital};
+#[cfg(unix)]
+use crate::worker::executor::{ExecutionLimits, OrderExecutor};
+#[cfg(any(unix, test))]
+use crate::worker::policy::{PersistedPolicyState, apply_execution_policy};
+#[cfg(unix)]
+use crate::worker::socket::WorkerEvent;
+#[cfg(any(unix, test))]
+use crate::worker::socket::decode_feature_row;
+#[cfg(any(unix, test))]
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
-use std::path::Path;
-#[cfg(unix)]
 use std::time::{SystemTime, UNIX_EPOCH};
-
-#[cfg(unix)]
-const MAX_FRAME: usize = 1_048_576;
-
-/// Decode one IPC frame into a `FeatureRow`. Frame body is expected to be a
-/// simple `name:value` line protocol, one feature per line.
-#[cfg(any(unix, test))]
-pub(crate) fn decode_frame(payload: &[u8]) -> Result<FeatureRow, String> {
-    let text =
-        std::str::from_utf8(payload).map_err(|e| format!("frame payload is not UTF-8: {e}"))?;
-    let mut row = FeatureRow::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Some((name, val)) = line.split_once(':') else {
-            continue;
-        };
-        let name = name.trim();
-        let val = val.trim();
-        if let Ok(v) = val.parse::<f64>() {
-            row.insert(name, v);
-        } else {
-            row.insert_missing(name);
-        }
-    }
-    Ok(row)
-}
-
-#[cfg(unix)]
-struct OrderExecutor {
-    connector: Option<BinanceFuturesTrade>,
-    mode: String,
-    max_position_usd: f64,
-    min_order_size: f64,
-    quantity: f64,
-    sequence: u64,
-    last_decision_to_order_ms: Option<f64>,
-    last_order_to_fill_ms: Option<f64>,
-    last_order_ack_rtt_ms: Option<f64>,
-}
 
 #[cfg(any(unix, test))]
 #[derive(Deserialize, Serialize)]
@@ -137,61 +81,6 @@ struct PersistedAccountStateV1 {
     order_sequence: u64,
 }
 
-#[cfg(any(unix, test))]
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-struct PersistedPolicyState {
-    entry_timestamp_ms: Option<i64>,
-    last_exit_timestamp_ms: i64,
-    current_hour: Option<i64>,
-    trades_this_hour: u32,
-}
-
-#[cfg(any(unix, test))]
-impl PersistedPolicyState {
-    fn advance_to(&mut self, timestamp_ms: i64) {
-        let hour = timestamp_ms.div_euclid(3_600_000);
-        if self.current_hour != Some(hour) {
-            self.current_hour = Some(hour);
-            self.trades_this_hour = 0;
-        }
-    }
-}
-
-#[cfg(any(unix, test))]
-fn apply_execution_policy(
-    decision: Decision,
-    position: Position,
-    policy: &mut PersistedPolicyState,
-    timestamp_ms: i64,
-    barrier_hit: bool,
-    lockout_seconds: f64,
-    max_trades_per_hour: u32,
-    max_hold_seconds: u64,
-) -> Decision {
-    policy.advance_to(timestamp_ms);
-    if barrier_hit {
-        return Decision::Exit;
-    }
-
-    if position != Position::Flat {
-        let timeout_ms = i64::try_from(max_hold_seconds.saturating_mul(1_000)).unwrap_or(i64::MAX);
-        let timed_out = policy.entry_timestamp_ms.is_some_and(|entry_timestamp_ms| {
-            timestamp_ms.saturating_sub(entry_timestamp_ms) > timeout_ms
-        });
-        return if timed_out { Decision::Exit } else { decision };
-    }
-
-    let is_entry = matches!(decision, Decision::EnterLong | Decision::EnterShort);
-    let lockout_ms = lockout_seconds * 1_000.0;
-    let locked_out =
-        (timestamp_ms.saturating_sub(policy.last_exit_timestamp_ms) as f64) < lockout_ms;
-    if is_entry && (locked_out || policy.trades_this_hour >= max_trades_per_hour) {
-        Decision::Hold
-    } else {
-        decision
-    }
-}
-
 #[cfg(unix)]
 fn event_timestamp_ms(row: &FeatureRow) -> i64 {
     ["event_time_ms", "received_time_ms"]
@@ -217,314 +106,6 @@ struct PersistedMarketState {
     account_sequence: u64,
     last_mark: f64,
     ledger: crate::core::pnl::PnlLedgerRecovery,
-}
-
-#[cfg(any(unix, test))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ExecutionMode {
-    LiveTest,
-    Testnet,
-    LiveTrade,
-}
-
-#[cfg(any(unix, test))]
-struct ExecutionConfig {
-    mode: ExecutionMode,
-    allow_live_trading: bool,
-}
-
-#[cfg(any(unix, test))]
-impl ExecutionConfig {
-    #[allow(dead_code)]
-    fn load() -> Result<Self, String> {
-        let path = crate::runtime_paths::execution_config_path();
-        let content = std::fs::read_to_string(&path)
-            .map_err(|error| format!("read execution config {}: {error}", path.display()))?;
-        Self::parse(&content)
-    }
-
-    fn parse(content: &str) -> Result<Self, String> {
-        let mut mode = None;
-        let mut allow_live_trading = None;
-        let mut section = "";
-        for (line_number, raw_line) in content.lines().enumerate() {
-            let line = raw_line.split('#').next().unwrap_or_default().trim();
-            if line.is_empty() {
-                continue;
-            }
-            let indented = raw_line.chars().next().is_some_and(char::is_whitespace);
-            if !indented && line.ends_with(':') {
-                section = match line {
-                    "execution:" => "execution",
-                    "playback:" => "settings",
-                    _ => "",
-                };
-                continue;
-            }
-            if section == "settings" {
-                continue;
-            }
-            if indented && section.is_empty() {
-                continue;
-            }
-            let Some((key, value)) = line.split_once(':') else {
-                return Err(format!(
-                    "invalid execution config at line {}",
-                    line_number + 1
-                ));
-            };
-            let value = value.trim().trim_matches(['\"', '\'']);
-            match key.trim() {
-                "mode" => {
-                    mode = Some(match value {
-                        "live-test" => ExecutionMode::LiveTest,
-                        "testnet" => ExecutionMode::Testnet,
-                        "live-trade" => ExecutionMode::LiveTrade,
-                        _ => return Err(format!("invalid execution mode {value:?}")),
-                    });
-                }
-                "allow_live_trading" => {
-                    allow_live_trading = Some(value.parse::<bool>().map_err(|_| {
-                        format!("allow_live_trading must be true or false, got {value:?}")
-                    })?);
-                }
-                other if section == "execution" => {
-                    return Err(format!("unknown execution config key {other:?}"));
-                }
-                _ => {}
-            }
-        }
-        Ok(Self {
-            mode: mode.ok_or_else(|| "mode is required".to_string())?,
-            allow_live_trading: allow_live_trading.unwrap_or(false),
-        })
-    }
-}
-
-#[cfg(unix)]
-impl OrderExecutor {
-    fn from_env(settings: &Settings) -> Result<Self, String> {
-        let config = ExecutionConfig::load()?;
-        let api_key = std::env::var("BINANCE_API_KEY").ok();
-        let secret_key = std::env::var("BINANCE_API_SECRET").ok();
-
-        // Detect playback strategies: ofmr@pwf, ofmr@mc, ofmr@cpcv
-        let strategy_name = std::env::var("UETS_STRATEGY_NAME").unwrap_or_default();
-        let is_playback = strategy_name.starts_with("ofmr@")
-            && matches!(
-                strategy_name.split_once('@').map(|(_, selector)| selector),
-                Some("pwf") | Some("mc") | Some("cpcv")
-            );
-
-        let mode = if is_playback {
-            "playback".to_string()
-        } else {
-            match config.mode {
-                ExecutionMode::LiveTest => "live-test",
-                ExecutionMode::Testnet => "testnet",
-                ExecutionMode::LiveTrade => "live-trade",
-            }
-            .to_string()
-        };
-        let connector = if is_playback {
-            // Playback mode: no Binance connector needed.
-            // Data flows through Unix domain socket from local parquet files.
-            None
-        } else {
-            match config.mode {
-                ExecutionMode::LiveTest => None,
-                ExecutionMode::Testnet => {
-                    let (Some(api_key), Some(secret_key)) = (api_key, secret_key) else {
-                        return Err(
-                            "testnet execution requires BINANCE_API_KEY and BINANCE_API_SECRET"
-                                .into(),
-                        );
-                    };
-                    Some(BinanceFuturesTrade::new(Some(api_key), Some(secret_key)))
-                }
-                ExecutionMode::LiveTrade => {
-                    if !config.allow_live_trading {
-                        return Err(
-                            "live-trade execution requires allow_live_trading: true in the execution config"
-                                .into(),
-                        );
-                    }
-                    let (Some(api_key), Some(secret_key)) = (api_key, secret_key) else {
-                        return Err(
-                            "live execution requires BINANCE_API_KEY and BINANCE_API_SECRET".into(),
-                        );
-                    };
-                    Some(BinanceFuturesTrade::production(
-                        Some(api_key),
-                        Some(secret_key),
-                    ))
-                }
-            }
-        };
-        if !settings.trade.max_position_usd.is_finite()
-            || settings.trade.max_position_usd <= 0.0
-            || !settings.trade.min_order_size.is_finite()
-            || settings.trade.min_order_size <= 0.0
-        {
-            return Err(
-                "OFMR max_position_usd and min_order_size must be positive finite values".into(),
-            );
-        }
-        Ok(Self {
-            connector,
-            mode,
-            max_position_usd: settings.trade.max_position_usd,
-            min_order_size: settings.trade.min_order_size,
-            quantity: 0.0,
-            sequence: 0,
-            last_decision_to_order_ms: None,
-            last_order_to_fill_ms: None,
-            last_order_ack_rtt_ms: None,
-        })
-    }
-
-    fn act(
-        &mut self,
-        symbol: &str,
-        decision: Decision,
-        position: &mut Position,
-        price: f64,
-        bid_price: Option<f64>,
-        ask_price: Option<f64>,
-    ) -> Result<Vec<Fill>, String> {
-        self.last_decision_to_order_ms = None;
-        self.last_order_to_fill_ms = None;
-        self.last_order_ack_rtt_ms = None;
-        if decision == Decision::Hold {
-            return Ok(Vec::new());
-        }
-        let decision_at = std::time::Instant::now();
-        self.sequence = self.sequence.saturating_add(1);
-        let client_id = format!("uets-{}-{}", std::process::id(), self.sequence);
-
-        let request = match decision {
-            Decision::EnterLong | Decision::EnterShort => {
-                if *position != Position::Flat {
-                    return Ok(Vec::new());
-                }
-                let qty = quantity_for_capital(self.max_position_usd, price, self.min_order_size)
-                    .ok_or_else(|| {
-                    format!(
-                        "cannot size {symbol} order within ${} capital and minimum quantity {}",
-                        self.max_position_usd, self.min_order_size
-                    )
-                })?;
-                let side = if decision == Decision::EnterLong {
-                    Side::Buy
-                } else {
-                    Side::Sell
-                };
-
-                // Toggle between Market and Limit (Maker) orders here
-                let use_limit_orders = false; // Change to true if you want limit/maker orders
-
-                if use_limit_orders {
-                    let limit_px = if side == Side::Buy {
-                        bid_price.unwrap_or(price)
-                    } else {
-                        ask_price.unwrap_or(price)
-                    };
-                    OrderRequest::limit(symbol, side, qty, limit_px, 0.01) // Added tick_size: 0.01
-                        .with_client_order_id(client_id)
-                } else {
-                    OrderRequest::market(symbol, side, qty).with_client_order_id(client_id)
-                }
-            }
-            Decision::Exit => {
-                if *position == Position::Flat || self.quantity <= 0.0 {
-                    return Ok(Vec::new());
-                }
-                let side = if *position == Position::Long {
-                    Side::Sell
-                } else {
-                    Side::Buy
-                };
-                OrderRequest::market(symbol, side, self.quantity)
-                    .reducing()
-                    .with_client_order_id(client_id)
-            }
-            Decision::Hold => return Ok(Vec::new()),
-        };
-
-        self.last_decision_to_order_ms = Some(decision_at.elapsed().as_secs_f64() * 1_000.0);
-        if let Some(connector) = self.connector.as_mut() {
-            let order_submitted_at = std::time::Instant::now();
-            let result = connector.submit(&request);
-            self.last_order_ack_rtt_ms = connector.last_order_ack_rtt_ms();
-            let fills = result.map_err(|error| {
-                format!(
-                    "{} order {} failed: {error}",
-                    self.mode,
-                    request.client_order_id.as_deref().unwrap_or("unknown")
-                )
-            })?;
-            self.last_order_to_fill_ms = Some(order_submitted_at.elapsed().as_secs_f64() * 1_000.0);
-            let filled_qty: f64 = fills.iter().map(|fill| fill.qty).sum();
-            if filled_qty <= 0.0 || !filled_qty.is_finite() {
-                return Err(format!(
-                    "order {} returned no valid fills",
-                    request.client_order_id.as_deref().unwrap_or("unknown")
-                ));
-            }
-            println!(
-                "OFMR routed mode={} symbol={} side={:?} qty={} fills={} fees={}",
-                self.mode,
-                symbol,
-                request.side,
-                filled_qty,
-                fills.len(),
-                fills.iter().map(|fill| fill.fee).sum::<f64>()
-            );
-            if matches!(decision, Decision::EnterLong | Decision::EnterShort) {
-                self.quantity = filled_qty;
-                *position = if decision == Decision::EnterLong {
-                    Position::Long
-                } else {
-                    Position::Short
-                };
-            } else {
-                self.quantity = 0.0;
-                *position = Position::Flat;
-            }
-            Ok(fills)
-        } else {
-            println!(
-                "OFMR simulated mode={} symbol={symbol} decision={decision:?} qty={}",
-                self.mode, request.qty
-            );
-            let fill = Fill::new(
-                request.client_order_id.clone().unwrap_or_default(),
-                symbol,
-                request.side,
-                request.qty,
-                price,
-                0.0,
-            );
-            self.last_order_to_fill_ms = Some(0.0);
-            if matches!(decision, Decision::EnterLong | Decision::EnterShort) {
-                self.quantity = request.qty;
-                *position = if decision == Decision::EnterLong {
-                    Position::Long
-                } else {
-                    Position::Short
-                };
-            } else {
-                self.quantity = 0.0;
-                *position = Position::Flat;
-            }
-            Ok(vec![fill])
-        }
-    }
-
-    fn restore_position(&mut self, quantity: f64, sequence: u64) {
-        self.quantity = quantity;
-        self.sequence = sequence;
-    }
 }
 
 #[cfg(any(unix, test))]
@@ -803,91 +384,19 @@ impl StrategyAccount {
     }
 }
 
-#[cfg(any(unix, test))]
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
-struct ActiveBarriers {
-    stop_price: f64,
-    target_price: f64,
-    is_long: bool,
-}
-
-#[cfg(unix)]
-impl ActiveBarriers {
-    fn new(entry_price: f64, position: Position, stop_fraction: f64, target_fraction: f64) -> Self {
-        let is_long = position == Position::Long;
-        Self {
-            stop_price: if is_long {
-                entry_price * (1.0 - stop_fraction)
-            } else {
-                entry_price * (1.0 + stop_fraction)
-            },
-            target_price: if is_long {
-                entry_price * (1.0 + target_fraction)
-            } else {
-                entry_price * (1.0 - target_fraction)
-            },
-            is_long,
-        }
-    }
-
-    fn hit(self, price: f64) -> bool {
-        if self.is_long {
-            price <= self.stop_price || price >= self.target_price
-        } else {
-            price >= self.stop_price || price <= self.target_price
-        }
-    }
-}
-
-#[cfg(any(unix, test))]
-fn quantity_for_capital(max_position_usd: f64, price: f64, minimum: f64) -> Option<f64> {
-    if !price.is_finite() || price <= 0.0 || !minimum.is_finite() || minimum <= 0.0 {
-        return None;
-    }
-    let decimals = minimum
-        .to_string()
-        .split('.')
-        .nth(1)
-        .map_or(0, str::len)
-        .min(12);
-    let scale = 10_f64.powi(decimals as i32);
-    let qty = (max_position_usd / price * scale).floor() / scale;
-    (qty >= minimum && qty.is_finite()).then_some(qty)
-}
-
 /// Run the OFMR socket consumer loop (Unix only).
 #[cfg(unix)]
 pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
-    use std::io::Read;
-    use std::os::unix::net::UnixListener;
     use std::time::{Duration, Instant};
-
-    if let Some(parent) = Path::new(socket_path).parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("create socket directory {}: {e}", parent.display()))?;
-    }
-
-    // Claim the socket path (reuse aggregator-style stale-socket cleanup).
-    let claim = crate::aggregator::cleanup::claim(Path::new(socket_path))
-        .map_err(|e| format!("claim socket {socket_path}: {e}"))?;
-    match claim {
-        crate::aggregator::cleanup::Claim::OwnedByLive(_pid) => {
-            return Err(format!("socket {socket_path} is owned by a live process"));
-        }
-        crate::aggregator::cleanup::Claim::Free => {}
-    }
-
-    let listener =
-        UnixListener::bind(socket_path).map_err(|e| format!("bind {socket_path}: {e}"))?;
-    listener
-        .set_nonblocking(true)
-        .map_err(|error| format!("set strategy listener nonblocking: {error}"))?;
 
     let settings = Settings::try_load()?;
     let mut features = OfmrFeatures::with_settings(settings.clone());
     let strategy = OfmrStrategy::try_with_settings(settings.clone())
         .map_err(|error| format!("load OFMR model: {error}"))?;
-    let mut executor = OrderExecutor::from_env(&settings)?;
+    let mut executor = OrderExecutor::from_env(ExecutionLimits {
+        max_position_usd: settings.trade.max_position_usd,
+        min_order_size: settings.trade.min_order_size,
+    })?;
     let starting_equity = std::env::var("UETS_STARTING_EQUITY")
         .ok()
         .map(|value| value.parse::<f64>())
@@ -963,74 +472,14 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
 
     let mut history_seed_gate = HistorySeedGate::default();
     let mut last_warmup_heartbeat = Instant::now();
-    loop {
-        let mut stream = accept_with_heartbeat(&listener, || telemetry.heartbeat(&account))?;
-        stream
-            .set_nonblocking(false)
-            .map_err(|error| format!("set strategy stream blocking: {error}"))?;
-        stream
-            .set_read_timeout(Some(Duration::from_secs(1)))
-            .map_err(|error| format!("set strategy socket read timeout: {error}"))?;
-        let mut len_buf = [0u8; 4];
-        loop {
-            // Read 4-byte LE length prefix.
-            let mut got = 0usize;
-            while got < 4 {
-                let n = match stream.read(&mut len_buf[got..]) {
-                    Ok(n) => n,
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                        ) =>
-                    {
-                        telemetry.heartbeat(&account);
-                        continue;
-                    }
-                    Err(error) => return Err(format!("read length: {error}")),
-                };
-                if n == 0 {
-                    break; // peer closed
-                }
-                got += n;
-            }
-            if got < 4 {
-                break;
-            }
-            let frame_len = u32::from_le_bytes(len_buf) as usize;
-            if frame_len > MAX_FRAME {
-                return Err(format!("frame too large: {frame_len} > {MAX_FRAME}"));
-            }
-
-            // Read payload.
-            let mut payload = vec![0u8; frame_len];
-            let mut got = 0usize;
-            while got < frame_len {
-                let n = match stream.read(&mut payload[got..]) {
-                    Ok(n) => n,
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                        ) =>
-                    {
-                        telemetry.heartbeat(&account);
-                        continue;
-                    }
-                    Err(error) => return Err(format!("read payload: {error}")),
-                };
-                if n == 0 {
-                    break;
-                }
-                got += n;
-            }
-            if got < frame_len {
-                break;
-            }
-
-            // Decode -> compute -> decide -> execute.
+    crate::worker::socket::serve(socket_path, |event| match event {
+        WorkerEvent::Heartbeat => {
+            telemetry.heartbeat(&account);
+            Ok(())
+        }
+        WorkerEvent::Frame(payload) => {
             let started = Instant::now();
-            let row = decode_frame(&payload)?;
+            let row = decode_feature_row(payload)?;
             let timestamp_ms = event_timestamp_ms(&row);
             if row.get("warmup") == Some(1.0)
                 && last_warmup_heartbeat.elapsed() >= Duration::from_millis(500)
@@ -1039,7 +488,7 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
                 last_warmup_heartbeat = Instant::now();
             }
             if !history_seed_gate.consume(&row, &mut features)? {
-                continue;
+                return Ok(());
             }
             telemetry.observe_row(&row);
             let computed = features
@@ -1199,25 +648,9 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
                 executor.last_order_to_fill_ms,
                 &account,
             );
+            Ok(())
         }
-    }
-}
-
-#[cfg(unix)]
-fn accept_with_heartbeat(
-    listener: &std::os::unix::net::UnixListener,
-    mut heartbeat: impl FnMut(),
-) -> Result<std::os::unix::net::UnixStream, String> {
-    loop {
-        match listener.accept() {
-            Ok((stream, _)) => return Ok(stream),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                heartbeat();
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            Err(error) => return Err(format!("accept: {error}")),
-        }
-    }
+    })
 }
 
 #[cfg(unix)]
@@ -1992,29 +1425,6 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn waiting_for_feed_connection_keeps_worker_telemetry_alive() {
-        use std::os::unix::net::{UnixListener, UnixStream};
-        use std::time::Duration;
-
-        let directory = tempfile::tempdir().unwrap();
-        let socket_path = directory.path().join("strategy.sock");
-        let listener = UnixListener::bind(&socket_path).unwrap();
-        listener.set_nonblocking(true).unwrap();
-
-        let client_path = socket_path.clone();
-        let client = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(250));
-            UnixStream::connect(client_path).unwrap()
-        });
-
-        let mut heartbeats = 0;
-        let _stream = accept_with_heartbeat(&listener, || heartbeats += 1).unwrap();
-        let _client = client.join().unwrap();
-        assert!(heartbeats >= 2, "only sent {heartbeats} heartbeat(s)");
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn live_test_mode_executes_entry_as_a_simulated_fill() {
         let mut executor = OrderExecutor {
             connector: None,
@@ -2168,7 +1578,7 @@ mod tests {
     #[test]
     fn decode_frame_parses_name_value_lines() {
         let payload = b"price:100.5\namount:1.25\nbid_price:100.49\n";
-        let row = decode_frame(payload).unwrap();
+        let row = decode_feature_row(payload).unwrap();
         assert_eq!(row.get("price"), Some(100.5));
         assert_eq!(row.get("amount"), Some(1.25));
         assert_eq!(row.get("bid_price"), Some(100.49));
@@ -2177,7 +1587,7 @@ mod tests {
     #[test]
     fn decode_frame_missing_on_bad_value() {
         let payload = b"price:not_a_number\n";
-        let row = decode_frame(payload).unwrap();
+        let row = decode_feature_row(payload).unwrap();
         assert!(row.get("price").is_none());
         assert!(row.get_value("price").unwrap().is_missing());
     }

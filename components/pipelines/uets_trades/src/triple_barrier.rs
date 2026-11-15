@@ -1,7 +1,7 @@
 //! OFMR triple-barrier handling.
 //!
-//! Inspected from `strategy_system/strategy/ofmr/config.py` and
-//! `strategy_system/strategy/moe/outcome/triple_barrier.py`:
+//! Inspected from `uetsc/strategy/ofmr/config.py` and
+//! `uetsc/strategy/moe/outcome/triple_barrier.py`:
 //! - TP/SL widths are in bps (stop_loss_bps=5, take_profit_bps=5)
 //! - Vertical barrier = timeframe_barrier_secs (300s)
 //! - Barriers are used for BOTH training labels (Python) and live exits (Rust).

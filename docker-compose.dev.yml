@@ -64,7 +64,7 @@ services:
       - run
       - --release
       - --manifest-path
-      - uets/Cargo.toml
+      - uetsh/Cargo.toml
       - --bin
       - dev_test
       - --

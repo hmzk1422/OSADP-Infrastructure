@@ -1652,10 +1652,10 @@ mod strategy_fanout_tests {
     fn websocket_stream_reaches_every_registered_strategy_without_errors() {
         use crate::core::strategy::{Decision, MarketState, Position};
         use crate::strategy::ofmr::{
-            features::OfmrFeatures, settings::Settings, socket::decode_frame,
-            strategy::OfmrStrategy,
+            features::OfmrFeatures, settings::Settings, strategy::OfmrStrategy,
         };
         use crate::strategy::{LiveStrategy, available_strategies, load_strategy};
+        use crate::worker::socket::decode_feature_row;
         use std::net::TcpListener;
         use std::path::Path;
         use tungstenite::{Message, accept};
@@ -1813,7 +1813,8 @@ mod strategy_fanout_tests {
             let payload_length =
                 u32::from_le_bytes(frame[..4].try_into().expect("read frame length")) as usize;
             assert_eq!(payload_length, frame.len() - 4);
-            let row = decode_frame(&frame[4..]).expect("strategies should decode the market frame");
+            let row =
+                decode_feature_row(&frame[4..]).expect("strategies should decode the market frame");
             assert!(row.get("event_time_ms").is_some());
             assert!(row.get("bid_price").is_some());
             assert!(row.get("ask_price").is_some());

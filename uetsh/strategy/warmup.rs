@@ -422,7 +422,7 @@ mod tests {
     fn warmup_frames_seed_generic_feature_state_once() {
         let mut features = ExampleFeatures::new();
         let mut gate = HistorySeedGate::default();
-        let start = crate::strategy::ofmr::socket::decode_frame(b"warmup_start:1\n").unwrap();
+        let start = crate::worker::socket::decode_feature_row(b"warmup_start:1\n").unwrap();
         assert!(!gate.consume(&start, &mut features).unwrap());
         for price in 1..=5 {
             let mut row = FeatureRow::new();
@@ -431,7 +431,7 @@ mod tests {
             row.insert("warmup", 1.0);
             assert!(!gate.consume(&row, &mut features).unwrap());
         }
-        let end = crate::strategy::ofmr::socket::decode_frame(b"warmup_end:1\n").unwrap();
+        let end = crate::worker::socket::decode_feature_row(b"warmup_end:1\n").unwrap();
         assert!(!gate.consume(&end, &mut features).unwrap());
 
         let mut replay_start = FeatureRow::new();

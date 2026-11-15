@@ -1,0 +1,1 @@
+"""RocksDB UTC00 daily partition rollover tests."""

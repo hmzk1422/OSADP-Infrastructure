@@ -3229,7 +3229,7 @@ fn main() -> ExitCode {
             let socket_path = format!("sockets/strategies/{name}_{symbol}.sock");
             println!("instance:   {name}@{symbol}");
             println!("socket:     {socket_path}");
-            if let Err(e) = uets::strategy::ofmr::socket::run(&socket_path, &symbol) {
+            if let Err(e) = uets::strategy::ofmr::worker::run(&socket_path, &symbol) {
                 eprintln!("strategy socket failed: {e}");
                 return ExitCode::FAILURE;
             }

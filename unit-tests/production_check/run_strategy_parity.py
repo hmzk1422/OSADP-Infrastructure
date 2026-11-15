@@ -11,9 +11,9 @@ RUNNER_MANIFEST = ROOT / "unit-tests" / "production_check" / "live_parity_test" 
 PROFILES = {
     "ofmr": {
         "python_args": [
-            "strategy_system/strategy/ofmr/test_strategy_parity.py",
+            "uetsc/strategy/ofmr/test_strategy_parity.py",
             "--model",
-            "uets/models/ofmr/trader.txt",
+            "uetsh/models/ofmr/trader.txt",
         ],
         "rust_args": [
             "run",
@@ -24,7 +24,7 @@ PROFILES = {
             "playback_ofmr",
             "--",
             "--model",
-            "uets/models/ofmr/trader.txt",
+            "uetsh/models/ofmr/trader.txt",
         ],
         "timestamp_col": "timestamp_ms",
         "feature_cols": ",".join(f"Column_{index}" for index in range(15)),
@@ -37,12 +37,12 @@ PROFILES = {
         "default_tag": "2025-06-30",
     },
     "example_strategy": {
-        "python_args": ["strategy_system/strategy/example_strategy/parity.py"],
+        "python_args": ["uetsc/strategy/example_strategy/parity.py"],
         "rust_args": [
             "run",
             "--quiet",
             "--manifest-path",
-            "uets/Cargo.toml",
+            "uetsh/Cargo.toml",
             "--bin",
             "example_strategy_parity",
             "--",

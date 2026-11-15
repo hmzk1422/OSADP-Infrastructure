@@ -8,7 +8,8 @@
 pub mod features;
 mod internal;
 pub mod strategy;
-pub use internal::{settings, socket};
+pub mod worker;
+pub use internal::settings;
 
 use super::{LiveStrategy, traits};
 

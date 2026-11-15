@@ -1,4 +1,10 @@
-# Commands:
+# Deprecated legacy snapshot
+
+The active runtime is in [`uetsh`](../uetsh/README.md), and research strategies
+are in [`uetsc/strategy`](../uetsc/strategy). This directory is retained for
+legacy artifacts only; the commands and configuration below are not current.
+
+# Legacy commands:
 cargo check            : compiles the crate
 cargo test             : runs all tests
 cargo run --bin dev_test -- help         : prints help

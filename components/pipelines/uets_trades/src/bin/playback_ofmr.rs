@@ -12,12 +12,12 @@ use arrow::record_batch::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use uets::core::feature::FeatureRow;
 use uets::core::strategy::{Decision, MarketState, Position};
-use uets::live_strategy::ofmr::{
+use uets::strategy::ofmr::{
     features::OfmrFeatures,
     settings::Settings,
     strategy::{OfmrStrategy, barrier_fractions_from_features},
 };
-use uets::live_strategy::{ComputeFeatures, StateBuilder};
+use uets::strategy::{ComputeFeatures, StateBuilder};
 use uets_trades::playback::crypto_l2::{
     EventType, MergedRow, load_merged_parquet, prepare_playback,
 };
@@ -150,7 +150,7 @@ fn parity_update(
                 position: Position::Flat,
                 sequence: timestamp_ms.div_euclid(1_000) as u64,
             };
-            if strategy.decide(&market) != Decision::EnterLong {
+            if strategy.strategy(&market) != Decision::EnterLong {
                 return (0, 0.0);
             }
             let (stop_fraction, _) = barrier_fractions_from_features(features);
@@ -431,7 +431,7 @@ fn evaluate_state_space_fold(
             position: Position::Flat,
             sequence: candidate_time_ms.max(0) as u64,
         };
-        let side = match fold.strategy.decide(&market) {
+        let side = match fold.strategy.strategy(&market) {
             Decision::EnterLong => 1.0,
             Decision::EnterShort => -1.0,
             _ => continue,
@@ -1221,7 +1221,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             sequence: second as u64,
                         };
                         let decision = if bar_exit_price.is_none() {
-                            models[fold_index].strategy.decide(&state)
+                            models[fold_index].strategy.strategy(&state)
                         } else {
                             Decision::Hold
                         };
@@ -1341,7 +1341,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(value) = row.is_buyer_maker {
                 raw.insert("is_buyer_maker", if value { 1.0 } else { 0.0 });
             }
-            let computed = features.compute(&raw).map_err(|error| {
+            let computed = features.compute_features(&raw).map_err(|error| {
                 format!("OFMR feature computation failed for {symbol}: {error}")
             })?;
             let Some((bid, ask)) = last_bid_price.zip(last_ask_price) else {
@@ -1429,7 +1429,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     sequence: second as u64,
                 };
                 let decision = if bar_exit_price.is_none() {
-                    models[fold_index].strategy.decide(&state)
+                    models[fold_index].strategy.strategy(&state)
                 } else {
                     Decision::Hold
                 };

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from uets.playback import (
+from uetsh.playback import (
     PathMetrics,
     _render_paths_tui,
     _report,
@@ -27,7 +27,7 @@ from uets.playback import (
     _canonical_manifest_path,
     read_cryptol2_offline,
 )
-import uets.playback as playback_module
+import uetsh.playback as playback_module
 
 
 def _write_cryptol2_fixtures(directory: Path, duration_seconds: int = 80) -> None:
@@ -165,7 +165,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 sys.executable,
                 "-c",
                 (
-                    "import sys; import uets.playback; "
+                    "import sys; import uetsh.playback; "
                     "assert 'polars' not in sys.modules; "
                     "assert 'pandas' not in sys.modules"
                 ),
@@ -196,7 +196,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 json.dumps({
                     "models": [{
                         "fold": 1,
-                        "model": str(ROOT / "uets" / "models" / "ofmr" / "trader.txt"),
+                        "model": str(ROOT / "uetsh" / "models" / "ofmr" / "trader.txt"),
                         "test_start_ms": 1_800_000_000_000 + warmup_seconds * 1_000,
                         "test_end_ms": (
                             1_800_000_000_000
@@ -230,7 +230,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "uets.playback",
+                    "uetsh.playback",
                     "--config",
                     str(config_path),
                 ],
@@ -365,7 +365,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 json.dumps({
                     "models": [{
                         "fold": 1,
-                        "model": str(ROOT / "uets" / "models" / "ofmr" / "trader.txt"),
+                        "model": str(ROOT / "uetsh" / "models" / "ofmr" / "trader.txt"),
                         "test_start_ms": start_ms,
                         "test_end_ms": end_ms,
                         "test_rows": 2,
@@ -396,7 +396,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "uets.playback",
+                    "uetsh.playback",
                     "--config",
                     str(config_path),
                 ],
@@ -465,7 +465,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                         [
                             sys.executable,
                             "-m",
-                            "uets.playback",
+                            "uetsh.playback",
                             "--config",
                             str(config_path),
                         ],
@@ -516,7 +516,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                     "cargo",
                     "run",
                     "--manifest-path",
-                    "uets/Cargo.toml",
+                    "uetsh/Cargo.toml",
                     "--bin",
                     "dev_test",
                     "--",

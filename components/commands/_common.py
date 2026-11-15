@@ -167,7 +167,7 @@ def clone_sources(root: str | Path, symbol: str, date: str) -> list[Path]:
     Canonical ``ingest_parquet`` files are only ever read. Returns the cloned
     paths — 26 per complete day.
     """
-    # Imported lazily so `--help` does not drag in strategy_system/config/ingestion.
+    # Imported lazily so `--help` does not load the ingestion pipeline.
     from components.pipelines.event_merger.matched.parquet import fetch_source_data
 
     try:

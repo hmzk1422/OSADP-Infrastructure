@@ -8,6 +8,8 @@ pub mod exchange;
 pub mod runtime_paths;
 #[path = "../strategy/mod.rs"]
 pub mod strategy;
+#[path = "../worker/mod.rs"]
+pub mod worker;
 use pyo3::prelude::*;
 
 #[pymodule]

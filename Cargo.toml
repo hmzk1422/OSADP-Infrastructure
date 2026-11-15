@@ -5,7 +5,7 @@
 # event_merger) is intentionally excluded — it is a separate tool with heavy
 # Arrow/Parquet deps and no path link to `uets`.
 members = [
-    "uets",
+    "uetsh",
     "components/pipelines/event_merger/live",
     "components/pipelines/uets_db",
     "components/pipelines/uets_gui",
@@ -16,3 +16,8 @@ resolver = "2"
 
 [workspace.package]
 edition = "2021"
+
+# Keep test linking reliable on Windows; large test PDBs have triggered LNK1318.
+[profile.test]
+debug = 0
+incremental = false
