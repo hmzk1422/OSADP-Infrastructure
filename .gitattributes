@@ -1,0 +1,2 @@
+/restart_uets.sh text eol=lf
+/unit-tests/production_check/crash_recovery_test.sh text eol=lf

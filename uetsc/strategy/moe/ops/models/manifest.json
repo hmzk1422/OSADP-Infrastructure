@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "created_utc": "2026-10-17T06:20:23Z",
+  "regime": {
+    "model": "regime/encoder.onnx",
+    "metadata": "regime/regime_metadata.json",
+    "sha256": {
+      "encoder.onnx": "50307fd0492b9238d851f06f6ef250faee677d192f1729e1d2e236c0655b3796",
+      "regime_metadata.json": "3c7e94e87eddf733e5f52f8093189c2058e4561f99cc11158b04f60868504d2b"
+    }
+  },
+  "router": {
+    "key": "latent_id",
+    "experts": {
+      "latent_001": {
+        "dir": "latent_001",
+        "model": "latent_001/tb_regressor.onnx",
+        "gp_features": "latent_001/gp_features.json",
+        "metadata": "latent_001/metadata.json",
+        "horizons": [
+          "1s",
+          "5s",
+          "10s",
+          "20s",
+          "40s",
+          "60s",
+          "2min",
+          "3min",
+          "4min",
+          "5min"
+        ],
+        "n_inputs": 20,
+        "sha256": {
+          "gp_features.json": "6c78b4cca7d371d21007d0c87f946ea9e08acd83a4c58afc85337c4220d1d244",
+          "tb_regressor.onnx": "da5e396ea56d21b0b09682c3c5e6df87d117477a08dbcc9e7d3b666661b4b665"
+        }
+      },
+      "latent_004": {
+        "dir": "latent_004",
+        "model": "latent_004/tb_regressor.onnx",
+        "gp_features": "latent_004/gp_features.json",
+        "metadata": "latent_004/metadata.json",
+        "horizons": [
+          "1s",
+          "5s",
+          "10s",
+          "20s",
+          "40s",
+          "60s",
+          "2min",
+          "3min",
+          "4min",
+          "5min"
+        ],
+        "n_inputs": 20,
+        "sha256": {
+          "gp_features.json": "1d138cd9d9cda32a8f55659dacd3b4686fa598d0e162ee30f33a625421763d8c",
+          "tb_regressor.onnx": "76cc6a5b3af8c8b8570cf331e0300e829b5812f0855d36d3ba5369c3244f93f1"
+        }
+      },
+      "latent_005": {
+        "dir": "latent_005",
+        "model": "latent_005/tb_regressor.onnx",
+        "gp_features": "latent_005/gp_features.json",
+        "metadata": "latent_005/metadata.json",
+        "horizons": [
+          "1s",
+          "5s",
+          "10s",
+          "20s",
+          "40s",
+          "60s",
+          "2min",
+          "3min",
+          "4min",
+          "5min"
+        ],
+        "n_inputs": 20,
+        "sha256": {
+          "gp_features.json": "0effe76b51b79e8355dad0ee2cdb0d116053bc0bc42e679c49930c83c154147a",
+          "tb_regressor.onnx": "71f7b29c59e52481a1e5a1013868a0ece854763978eb67f00923b2356800a2a9"
+        }
+      }
+    },
+    "unrouted_policy": "no_trade"
+  },
+  "config": {
+    "horizons": [
+      "1s",
+      "5s",
+      "10s",
+      "20s",
+      "40s",
+      "60s",
+      "2min",
+      "3min",
+      "4min",
+      "5min"
+    ],
+    "tb": {
+      "price_col": "price_close",
+      "high_col": null,
+      "low_col": null,
+      "side": 1,
+      "horizon": 30,
+      "rr_window": 60,
+      "rr_col": null,
+      "barrier_size": 1.0,
+      "tp_size": 1.0,
+      "timestamp_col": null,
+      "train_fraction": 0.999999999
+    }
+  }
+}

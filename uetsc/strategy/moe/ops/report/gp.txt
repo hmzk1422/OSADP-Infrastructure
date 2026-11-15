@@ -1,0 +1,6 @@
+=== GP evolved features ===
+enabled: False
+selected: 0
+
+(empty)
+note: gp.enabled=false in settings.yaml; skipping offline search.

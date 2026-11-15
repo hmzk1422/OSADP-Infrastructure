@@ -1,0 +1,18 @@
+# Live trading configuration for example_strategy.
+# Set `original: true` (or `preset: true`) to mirror research settings directly from uetsc.
+original: true
+preset: true
+
+strategy:
+  name: "example_strategy"
+  version: "1.0.0"
+
+rules:
+  feature: "dz"
+  long_above: 1.0
+  short_below: -1.0
+
+risk:
+  max_position: 1.0
+  stop_loss_pct: 0.01
+  take_profit_pct: 0.02

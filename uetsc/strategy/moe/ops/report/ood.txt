@@ -1,0 +1,17 @@
+=== OOD latent states ===
+rows: 4000
+states: 4
+tradeable_rows: 0/4000
+tradeable_share: 0.0000
+null_share: 0.0173
+mature_share: 0.9828
+model_ready_share: 0.0000
+require_model_for_trade: True
+model_ready_states: []
+
+ latent_id    n   share
+latent_001 2200 0.55000
+latent_002 1471 0.36775
+latent_003  260 0.06500
+      null   69 0.01725
+note: trade_allowed is 0 everywhere because require_model_for_trade=true with model_ready_states=[] (settings.yaml ood section). This is the safety gate, not an encoder failure: states are discovered, just not marked tradable until a model is validated for them.

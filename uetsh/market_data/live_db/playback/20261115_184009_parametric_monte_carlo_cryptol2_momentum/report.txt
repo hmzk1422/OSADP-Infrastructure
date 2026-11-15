@@ -1,0 +1,9 @@
+Playback report: parametric_monte_carlo
+Strategy: momentum baseline
+Paths run: 6; rejected: 0; folds/combinations: 6
+Correlation limit: |rho| <= 0.500
+Cumulative return: -0.015120 +- [CVaR05 -0.033143, CVaR95 -0.005969]
+Average expectancy per trade: -7.257276 +- [CVaR05 -12.940250, CVaR95 -3.297973]
+MDD: 0.018924 +- [CVaR05 0.010376, CVaR95 0.034842]
+Sortino: -2.952372 +- [CVaR05 -5.836654, CVaR95 -1.420268]
+Total trades: 126

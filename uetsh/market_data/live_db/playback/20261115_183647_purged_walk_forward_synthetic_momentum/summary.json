@@ -1,0 +1,16 @@
+{
+  "run_id": "20261115_183647_purged_walk_forward_synthetic_momentum",
+  "method": "purged_walk_forward",
+  "source": "synthetic",
+  "strategy": "momentum",
+  "paths_run": 4,
+  "paths_rejected": 0,
+  "folds_or_combinations": 4,
+  "threshold": 0.5,
+  "cumulative_return_mean": -0.0026402485086443606,
+  "expectancy_per_trade_mean": -0.30429549424563707,
+  "max_drawdown_mean": 0.01836968193284258,
+  "sortino_mean": -1.0255134453317725,
+  "total_trades": 19,
+  "created_at_utc": "20261115_183647"
+}

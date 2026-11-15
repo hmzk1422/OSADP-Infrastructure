@@ -1,0 +1,76 @@
+=== targets ===
+rows: 3878
+columns: 70
+horizons: ['1s', '5s', '10s', '20s', '40s', '60s', '2min', '3min', '4min', '5min']
+
+                column  n_finite coverage
+     future_return__1s      3868   0.9974
+      future_price__1s      3868   0.9974
+  future_timestamp__1s      3878   1.0000
+     future_return__5s      3828   0.9871
+      future_price__5s      3828   0.9871
+  future_timestamp__5s      3878   1.0000
+    future_return__10s      3778   0.9742
+     future_price__10s      3778   0.9742
+ future_timestamp__10s      3878   1.0000
+    future_return__20s      3678   0.9484
+     future_price__20s      3678   0.9484
+ future_timestamp__20s      3878   1.0000
+    future_return__40s      3478   0.8969
+     future_price__40s      3478   0.8969
+ future_timestamp__40s      3878   1.0000
+    future_return__60s      3278   0.8453
+     future_price__60s      3278   0.8453
+ future_timestamp__60s      3878   1.0000
+   future_return__2min      2678   0.6906
+    future_price__2min      2678   0.6906
+future_timestamp__2min      3878   1.0000
+   future_return__3min      2078   0.5358
+    future_price__3min      2078   0.5358
+future_timestamp__3min      3878   1.0000
+   future_return__4min      1478   0.3811
+    future_price__4min      1478   0.3811
+future_timestamp__4min      3878   1.0000
+   future_return__5min       878   0.2264
+    future_price__5min       878   0.2264
+future_timestamp__5min      3878   1.0000
+   future_mfe_long__1s      3868   0.9974
+   future_mae_long__1s      3868   0.9974
+  future_mfe_short__1s      3868   0.9974
+  future_mae_short__1s      3868   0.9974
+   future_mfe_long__5s      3828   0.9871
+   future_mae_long__5s      3828   0.9871
+  future_mfe_short__5s      3828   0.9871
+  future_mae_short__5s      3828   0.9871
+  future_mfe_long__10s      3778   0.9742
+  future_mae_long__10s      3778   0.9742
+ future_mfe_short__10s      3778   0.9742
+ future_mae_short__10s      3778   0.9742
+  future_mfe_long__20s      3678   0.9484
+  future_mae_long__20s      3678   0.9484
+ future_mfe_short__20s      3678   0.9484
+ future_mae_short__20s      3678   0.9484
+  future_mfe_long__40s      3478   0.8969
+  future_mae_long__40s      3478   0.8969
+ future_mfe_short__40s      3478   0.8969
+ future_mae_short__40s      3478   0.8969
+  future_mfe_long__60s      3278   0.8453
+  future_mae_long__60s      3278   0.8453
+ future_mfe_short__60s      3278   0.8453
+ future_mae_short__60s      3278   0.8453
+ future_mfe_long__2min      2678   0.6906
+ future_mae_long__2min      2678   0.6906
+future_mfe_short__2min      2678   0.6906
+future_mae_short__2min      2678   0.6906
+ future_mfe_long__3min      2078   0.5358
+ future_mae_long__3min      2078   0.5358
+future_mfe_short__3min      2078   0.5358
+future_mae_short__3min      2078   0.5358
+ future_mfe_long__4min      1478   0.3811
+ future_mae_long__4min      1478   0.3811
+future_mfe_short__4min      1478   0.3811
+future_mae_short__4min      1478   0.3811
+ future_mfe_long__5min       878   0.2264
+ future_mae_long__5min       878   0.2264
+future_mfe_short__5min       878   0.2264
+future_mae_short__5min       878   0.2264

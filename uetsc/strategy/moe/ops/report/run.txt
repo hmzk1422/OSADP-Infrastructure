@@ -1,0 +1,218 @@
+=== features ===
+raw_rows: 4000
+kept_rows: 3878
+dropped_warmup: 122
+kept_share: 0.9695
+columns: 26
+feature_columns: 25
+avg_interval: 0 days 00:00:00.100000
+total_nans: 0
+
+                  feature
+                htf_rsi_2
+             htf_d2_price
+        htf_d2_price_norm
+        htf_d2_price_ewm3
+        htf_rsi_d2_signal
+        trade_imbalance_1
+        trade_imbalance_5
+       trade_imbalance_20
+       trade_notional_z_5
+         buy_notional_z_5
+        sell_notional_z_5
+             spread_bps_z
+          queue_imbalance
+  microprice_displacement
+                  ofi_z_1
+                  ofi_z_5
+                 ofi_z_20
+        depth_imbalance_1
+        depth_imbalance_5
+       depth_imbalance_10
+       depth_imbalance_20
+     bid_depth_change_z_5
+     ask_depth_change_z_5
+flow_price_efficiency_z_5
+                mid_price
+note: 122 warmup rows dropped by shift/ffill/dropna + robust zscore warmup (features.py); OOD runs on raw length, features/targets on kept length — denominators differ by design.
+
+=== OOD latent states ===
+rows: 4000
+states: 4
+tradeable_rows: 0/4000
+tradeable_share: 0.0000
+null_share: 0.0173
+mature_share: 0.9828
+model_ready_share: 0.0000
+require_model_for_trade: True
+model_ready_states: []
+
+ latent_id    n   share
+latent_001 2200 0.55000
+latent_002 1471 0.36775
+latent_003  260 0.06500
+      null   69 0.01725
+note: trade_allowed is 0 everywhere because require_model_for_trade=true with model_ready_states=[] (settings.yaml ood section). This is the safety gate, not an encoder failure: states are discovered, just not marked tradable until a model is validated for them.
+
+=== targets ===
+rows: 3878
+columns: 70
+horizons: ['1s', '5s', '10s', '20s', '40s', '60s', '2min', '3min', '4min', '5min']
+
+                column  n_finite coverage
+     future_return__1s      3868   0.9974
+      future_price__1s      3868   0.9974
+  future_timestamp__1s      3878   1.0000
+     future_return__5s      3828   0.9871
+      future_price__5s      3828   0.9871
+  future_timestamp__5s      3878   1.0000
+    future_return__10s      3778   0.9742
+     future_price__10s      3778   0.9742
+ future_timestamp__10s      3878   1.0000
+    future_return__20s      3678   0.9484
+     future_price__20s      3678   0.9484
+ future_timestamp__20s      3878   1.0000
+    future_return__40s      3478   0.8969
+     future_price__40s      3478   0.8969
+ future_timestamp__40s      3878   1.0000
+    future_return__60s      3278   0.8453
+     future_price__60s      3278   0.8453
+ future_timestamp__60s      3878   1.0000
+   future_return__2min      2678   0.6906
+    future_price__2min      2678   0.6906
+future_timestamp__2min      3878   1.0000
+   future_return__3min      2078   0.5358
+    future_price__3min      2078   0.5358
+future_timestamp__3min      3878   1.0000
+   future_return__4min      1478   0.3811
+    future_price__4min      1478   0.3811
+future_timestamp__4min      3878   1.0000
+   future_return__5min       878   0.2264
+    future_price__5min       878   0.2264
+future_timestamp__5min      3878   1.0000
+   future_mfe_long__1s      3868   0.9974
+   future_mae_long__1s      3868   0.9974
+  future_mfe_short__1s      3868   0.9974
+  future_mae_short__1s      3868   0.9974
+   future_mfe_long__5s      3828   0.9871
+   future_mae_long__5s      3828   0.9871
+  future_mfe_short__5s      3828   0.9871
+  future_mae_short__5s      3828   0.9871
+  future_mfe_long__10s      3778   0.9742
+  future_mae_long__10s      3778   0.9742
+ future_mfe_short__10s      3778   0.9742
+ future_mae_short__10s      3778   0.9742
+  future_mfe_long__20s      3678   0.9484
+  future_mae_long__20s      3678   0.9484
+ future_mfe_short__20s      3678   0.9484
+ future_mae_short__20s      3678   0.9484
+  future_mfe_long__40s      3478   0.8969
+  future_mae_long__40s      3478   0.8969
+ future_mfe_short__40s      3478   0.8969
+ future_mae_short__40s      3478   0.8969
+  future_mfe_long__60s      3278   0.8453
+  future_mae_long__60s      3278   0.8453
+ future_mfe_short__60s      3278   0.8453
+ future_mae_short__60s      3278   0.8453
+ future_mfe_long__2min      2678   0.6906
+ future_mae_long__2min      2678   0.6906
+future_mfe_short__2min      2678   0.6906
+future_mae_short__2min      2678   0.6906
+ future_mfe_long__3min      2078   0.5358
+ future_mae_long__3min      2078   0.5358
+future_mfe_short__3min      2078   0.5358
+future_mae_short__3min      2078   0.5358
+ future_mfe_long__4min      1478   0.3811
+ future_mae_long__4min      1478   0.3811
+future_mfe_short__4min      1478   0.3811
+future_mae_short__4min      1478   0.3811
+ future_mfe_long__5min       878   0.2264
+ future_mae_long__5min       878   0.2264
+future_mfe_short__5min       878   0.2264
+future_mae_short__5min       878   0.2264
+
+=== GP evolved features ===
+enabled: False
+selected: 0
+
+(empty)
+note: gp.enabled=false in settings.yaml; skipping offline search.
+
+=== model frame (S1) ===
+rows: 3878
+columns: 146
+gp_features_added: 0
+aligned_tradeable_share: 0.0000
+
+                   column
+              price_close
+                htf_rsi_2
+             htf_d2_price
+        htf_d2_price_norm
+        htf_d2_price_ewm3
+        htf_rsi_d2_signal
+        trade_imbalance_1
+        trade_imbalance_5
+       trade_imbalance_20
+       trade_notional_z_5
+         buy_notional_z_5
+        sell_notional_z_5
+             spread_bps_z
+          queue_imbalance
+  microprice_displacement
+                  ofi_z_1
+                  ofi_z_5
+                 ofi_z_20
+        depth_imbalance_1
+        depth_imbalance_5
+       depth_imbalance_10
+       depth_imbalance_20
+     bid_depth_change_z_5
+     ask_depth_change_z_5
+flow_price_efficiency_z_5
+                mid_price
+          raw__mid_return
+          raw__spread_bps
+     raw__queue_imbalance
+       raw__top_depth_log
+   raw__depth_imbalance_2
+         raw__depth_log_2
+   raw__depth_imbalance_3
+         raw__depth_log_3
+   raw__depth_imbalance_4
+         raw__depth_log_4
+   raw__depth_imbalance_5
+         raw__depth_log_5
+   raw__depth_imbalance_6
+         raw__depth_log_6
+   raw__depth_imbalance_7
+         raw__depth_log_7
+   raw__depth_imbalance_8
+         raw__depth_log_8
+   raw__depth_imbalance_9
+         raw__depth_log_9
+  raw__depth_imbalance_10
+        raw__depth_log_10
+  raw__depth_imbalance_11
+        raw__depth_log_11
+note: full frame has 146 columns; first 50 listed above.
+
+=== triple-barrier events ===
+events: 29
+side_cfg: htf_rsi_d2_signal
+side_counts: 0.0=3169, 1.0=379, -1.0=330
+linreg_states: 3
+metalabel: {'n_train': 878.0, 'depth': 3.0, 'take_rate': 0.487472, 'n_oos': 0.0, 'oos_take_rate': nan, 'oos_expectancy_take': nan, 'oos_expectancy_skip': nan, 'oos_expectancy_all': nan}
+tradeable_events: 0/29
+
+barrier  n
+ profit 23
+   stop  6
+note: barrier mix: profit=23, stop=6
+
+=== policy report ===
+enabled: False
+rows: 0
+
+(empty)
+note: policy.enabled=false in settings.yaml; evaluate_orderflow_policy is not run.
