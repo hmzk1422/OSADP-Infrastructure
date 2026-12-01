@@ -26,7 +26,14 @@ pub use traits::{ComputeFeatures, DEFAULT_WARMUP_LOOKBACK_SECS, LiveStrategy, St
 
 /// Strategies compiled into this binary.
 pub fn available_strategies() -> Vec<String> {
-    vec!["ofmr".to_string(), "example_strategy".to_string()]
+    // A trade.yaml marks the folder as a strategy bundle; the compiled list
+    // prevents claiming that an arbitrary Python/on-disk folder is runnable
+    // from this Rust executable before its module has been linked.
+    const COMPILED: &[&str] = &["example_strategy", "ofmr"];
+    discover_strategy_dirs()
+        .into_iter()
+        .filter(|name| COMPILED.contains(&name.as_str()))
+        .collect()
 }
 
 /// Build a fresh bundle by name (independent state per call).

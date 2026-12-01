@@ -392,20 +392,54 @@ fn research_method(selector: &str) -> Option<&'static str> {
     }
 }
 
+fn configured_research_method() -> Result<String, String> {
+    let config_path = uets::runtime_paths::execution_config_path();
+    let content = std::fs::read_to_string(&config_path)
+        .map_err(|error| format!("read execution config {}: {error}", config_path.display()))?;
+    let config: serde_yaml::Value = serde_yaml::from_str(&content)
+        .map_err(|error| format!("parse execution config {}: {error}", config_path.display()))?;
+    let method = config
+        .get("playback")
+        .and_then(|value| value.get("method"))
+        .and_then(serde_yaml::Value::as_str)
+        .unwrap_or("purged_walk_forward");
+    match method.to_ascii_lowercase().as_str() {
+        "pwf" | "purged_walk_forward" => Ok("purged_walk_forward".into()),
+        "mc" | "parametric_monte_carlo" => Ok("parametric_monte_carlo".into()),
+        "cpcv" => Ok("cpcv".into()),
+        other => Err(format!(
+            "unsupported playback.method '{other}' in {}",
+            config_path.display()
+        )),
+    }
+}
+
 fn is_research_request(identity: &str) -> bool {
     identity
         .split_once('@')
         .is_some_and(|(_, selector)| research_method(selector).is_some())
 }
 
+fn is_playback_request(identity: &str) -> bool {
+    let Some((strategy, selector)) = identity.split_once('@') else {
+        return false;
+    };
+    !strategy.is_empty()
+        && !selector.is_empty()
+        && (research_method(selector).is_some()
+            || selector
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'))
+}
+
 fn validate_playback_run_requests(requested: &[String]) -> Result<(), String> {
     if let Some(identity) = requested
         .iter()
-        .find(|identity| !is_research_request(identity))
+        .find(|identity| !is_playback_request(identity))
     {
         return Err(format!(
-            "execution mode is 'playback', so 'run' accepts only research selectors such as ofmr@pwf; \
-             '{identity}' is not a research selector. To start a live worker, set mode to live-test, \
+            "execution mode is 'playback', so 'run' accepts strategy@ticker (using the selected YAML method) or a legacy selector such as ofmr@pwf; \
+             '{identity}' is not a playback selector. To start a live worker, set mode to live-test, \
              testnet, or live-trade in uetsh/config/execution.yaml and use strategy@asset \
              (for example ofmr@btcusdt)."
         ));
@@ -426,8 +460,27 @@ fn run_research_batch(requested: &[String]) -> ExitCode {
             continue;
         };
         let strategy = strategy.to_ascii_lowercase();
-        let Some(method) = research_method(selector) else {
-            eprintln!("unknown research method '{selector}' in '{identity}'");
+        // Keep the legacy `strategy@pwf` spelling, and also accept the
+        // general `strategy@ticker` form. In the latter case the selected
+        // system YAML chooses CPCV, MC, or PWF.
+        let (method, symbol) = if let Some(method) = research_method(selector) {
+            (method.to_string(), None)
+        } else if !selector.is_empty()
+            && selector
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+        {
+            match configured_research_method() {
+                Ok(method) => (method, Some(selector.to_ascii_uppercase())),
+                Err(error) => {
+                    eprintln!("{error}");
+                    continue;
+                }
+            }
+        } else {
+            eprintln!(
+                "invalid research selector '{identity}'; expected strategy@ticker or strategy@pwf|mc|cpcv"
+            );
             continue;
         };
         if !strategies.iter().any(|name| name == &strategy) {
@@ -445,7 +498,7 @@ fn run_research_batch(requested: &[String]) -> ExitCode {
         // execution.yaml is the mode and data-source authority. The @pwf/@mc/
         // @cpcv suffix selects only the evaluation method.
         let config_path = uets::runtime_paths::execution_config_path();
-        let args = vec![
+        let mut args = vec![
             "--config".to_string(),
             config_path.display().to_string(),
             "--method".to_string(),
@@ -453,6 +506,9 @@ fn run_research_batch(requested: &[String]) -> ExitCode {
             "--strategy".to_string(),
             strategy,
         ];
+        if let Some(symbol) = symbol {
+            args.extend(["--symbol".to_string(), symbol]);
+        }
         println!("\nRunning {identity} using {}", config_path.display());
         let (status, stdout) = execute_playback(&args);
         print!("{stdout}");
@@ -1020,8 +1076,7 @@ impl LiveDashboard {
     fn add(&mut self, value: String) -> Result<(), String> {
         use uets_gui::{InstanceSnapshot, Statistics, publish_instance};
         let (strategy, asset) = parse_strategy_instance(&value)?;
-        // Allow ofmr@pwf, ofmr@mc, ofmr@cpcv in addition to ofmr@btcusdt etc.
-        if strategy != "ofmr" && !strategy.starts_with("ofmr@") {
+        if !crate::strategy::available_strategies().contains(&strategy) {
             return Err(format!("'{strategy}' has no live UDS consumer yet"));
         }
         let identity = format!("{strategy}@{asset}");
@@ -3222,14 +3277,17 @@ fn main() -> ExitCode {
                     }
                 }
             };
-            if name != "ofmr" {
-                eprintln!("strategy socket consumer is currently implemented only for 'ofmr'");
-                return ExitCode::FAILURE;
-            }
             let socket_path = format!("sockets/strategies/{name}_{symbol}.sock");
             println!("instance:   {name}@{symbol}");
             println!("socket:     {socket_path}");
-            if let Err(e) = uets::strategy::ofmr::worker::run(&socket_path, &symbol) {
+            let result = match name.as_str() {
+                "ofmr" => uets::strategy::ofmr::strategy::worker(&socket_path, &symbol),
+                "example_strategy" => {
+                    uets::strategy::example_strategy::strategy::worker(&socket_path, &symbol)
+                }
+                _ => Err(format!("strategy '{name}' has no live worker adapter")),
+            };
+            if let Err(e) = result {
                 eprintln!("strategy socket failed: {e}");
                 return ExitCode::FAILURE;
             }
@@ -3389,12 +3447,14 @@ mod strategy_instance_tests {
     }
 
     #[test]
-    fn playback_mode_rejects_live_instances_with_actionable_error() {
-        let error = validate_playback_run_requests(&["ofmr@btcusdt".to_string()])
-            .expect_err("live ticker is not a playback selector");
-        assert!(error.contains("execution mode is 'playback'"));
-        assert!(error.contains("set mode to live-test"));
-        assert!(error.contains("ofmr@btcusdt"));
+    fn playback_mode_accepts_strategy_ticker_identities() {
+        assert!(
+            validate_playback_run_requests(&[
+                "example_strategy@ethusdt".to_string(),
+                "ofmr@btcusdt".to_string(),
+            ])
+            .is_ok()
+        );
     }
 
     #[test]

@@ -14,6 +14,8 @@ playback:
   max_abs_correlation: 0.5
   max_paths: 50
   method: parametric_monte_carlo
+  strategies: [example_strategy, ofmr]
+  symbols: [BTCUSDT, ETHUSDT]
   n_bars: 500
   n_bootstrap: 20
   n_splits: 6
@@ -22,10 +24,6 @@ playback:
   purge_bars: 5
   source: synthetic
   starting_capital: 10000.0
-  strategy:
-    entry_threshold: 0.001
-    lookback_bars: 20
-    type: momentum
   synthetic:
     bar_seconds: 1.0
     generator: synth2

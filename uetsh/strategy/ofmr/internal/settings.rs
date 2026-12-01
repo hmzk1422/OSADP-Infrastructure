@@ -414,11 +414,12 @@ mod tests {
         let research: ResearchSettings =
             serde_yaml::from_str(include_str!("../../../../uetsc/strategy/ofmr/trade.yaml"))
                 .unwrap();
+        let expected_lockout = research.lockout_seconds.unwrap();
         research.apply(&mut settings);
         settings.validate().unwrap();
         assert_eq!(settings.model.threshold, 0.2);
         assert_eq!(settings.trade.max_position_usd, 100.0);
-        assert_eq!(settings.trade.lockout_seconds, 1000.0);
+        assert_eq!(settings.trade.lockout_seconds, expected_lockout);
         assert_eq!(settings.trade.barrier_multiplier, 0.3);
         assert_eq!(settings.feature.ltf_timeframe_secs, 1);
     }

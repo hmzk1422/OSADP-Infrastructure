@@ -3,16 +3,15 @@ allow_live_trading: false
 tickers: [] # pre-loaded strategy@asset tickers, e.g. ofmr@btcusdt, ofmr@ethusdt
 
 playback:
-  method: purged_walk_forward # purged_walk_forward | parametric_monte_carlo | cpcv
-  source: cryptol2_offline # cryptol2_offline | cryptol2 (local ingest cache) | synthetic
+  method: purged_walk_forward # set via execution_pwf.yaml, execution_mc.yaml, or execution_cpcv.yaml
+  source: cryptol2_offline # local matched parquet | cryptohftdata (online lazy stream) | synthetic
+  strategies: [example_strategy, ofmr]
+  symbols: [BTCUSDT, ETHUSDT]
   bar_seconds: 300.0 # aggregate event prices into 5-minute bars for validation
   max_abs_correlation: 0.5
   n_splits: 6
   n_test_splits: 2
-  playback_strategies:
-    - ofmr@pwf
-    - ofmr@mc
-    - ofmr@cpcv
+  playback_strategies: [] # pass strategy@ticker explicitly in playback mode
   n_bootstrap: 500 # Monte Carlo bootstrap paths drawn from fitted distribution
   max_paths: 100000
   workers: 0 # 0 uses all available CPU cores
@@ -35,16 +34,4 @@ playback:
     state_space_path: uetsc/strategy/ofmr/models/state_space_btcusdt_720files.parquet
     state_space_manifest: uetsc/strategy/ofmr/models/manifest_btcusdt_720files.json
     walk_forward:
-      model_catalog: build/walkforward_models/catalog.json
-
-  cryptol2:
-    root: market_data/ingest_parquet
-    symbol: BTCUSDT
-    path_glob: market_data/ingest_parquet/{symbol}/merged/**/*.parquet
-    chunk_size: 10000 # legacy setting; does not control remote downloads
-
-  strategy:
-    type: ofmr # strategy folder under uetsh/strategy
-    confidence_threshold: 0.2 # matches uetsc/strategy/ofmr/trade.yaml
-    lookback_bars: 20
-    entry_threshold: 0.001
+      model_catalog: build/walkforward_models/catalog.json\n

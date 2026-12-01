@@ -378,7 +378,13 @@ def add_barrier_labels(df: pl.DataFrame, lookahead_seconds: int = LOOKAHEAD_SECO
 # ============================================================================
 def purged_chronological_splits(datetimes: np.ndarray, n_samples: int, block_size: int,
                                  horizon_seconds: int, embargo_seconds: int = 0,
-                                 allow_overlap: bool = False):
+                                 allow_overlap: bool = False,
+                                 window_bars: int | None = None):
+    """Purged chronological folds. Test blocks are identical for every training
+    mode; only the TRAIN side differs:
+      window_bars=None -> expanding (all purged history, original behaviour)
+      window_bars=K    -> rolling (only the most recent K purged rows)
+    """
     n = len(datetimes)
     horizon = np.timedelta64(horizon_seconds, "s")
     embargo = np.timedelta64(embargo_seconds, "s")
@@ -417,9 +423,71 @@ def purged_chronological_splits(datetimes: np.ndarray, n_samples: int, block_siz
 
         purge_mask = (train_times + horizon + embargo >= test_start_time)
         train_idx = possible_train_idx[~purge_mask]
+        if window_bars is not None:
+            train_idx = train_idx[-window_bars:]   # newest rows only (already chronological)
 
         n_purged = len(possible_train_idx) - len(train_idx)
         yield train_idx, test_idx, n_purged
+
+
+
+# ============================================================================
+# FROZEN MODEL (TRAIN_MODE="frozen"): wrap a saved LightGBM .txt so it exposes
+# the small sklearn surface the walk-forward loop uses (predict_proba, predict,
+# classes_, feature_importances_) plus works with SHAP / permutation_importance.
+# ============================================================================
+from sklearn.base import BaseEstimator, ClassifierMixin
+
+
+class FrozenBoosterClassifier(ClassifierMixin, BaseEstimator):
+    def __init__(self, booster=None, classes=(0, 1)):
+        self.booster = booster
+        self.classes = classes
+        self.classes_ = np.asarray(classes)
+
+    def fit(self, X, y=None):          # no-op: frozen models never train
+        return self
+
+    def __sklearn_is_fitted__(self):
+        return True
+
+    @property
+    def booster_(self):
+        return self.booster
+
+    @property
+    def feature_importances_(self):
+        return np.asarray(self.booster.feature_importance(importance_type="split"))
+
+    def predict_proba(self, X):
+        p = np.asarray(self.booster.predict(np.asarray(X)), dtype=float)
+        return np.column_stack([1.0 - p, p])
+
+    def predict(self, X):
+        return self.classes_[(self.predict_proba(X)[:, 1] >= 0.5).astype(int)]
+
+
+def load_frozen_model(model_path: str, features: list[str]) -> FrozenBoosterClassifier:
+    """Load a saved .txt booster and verify it matches the current feature list."""
+    if not os.path.exists(model_path):
+        raise FileNotFoundError(f"TRAIN_MODE='frozen' but model file not found: {model_path}")
+    booster = lgb.Booster(model_file=model_path)
+    if booster.num_feature() != len(features):
+        raise ValueError(
+            f"Frozen model expects {booster.num_feature()} features but the current "
+            f"state space produces {len(features)}: {features}")
+    manifest_path = os.path.splitext(model_path)[0] + ".features.json"
+    if os.path.exists(manifest_path):
+        with open(manifest_path, "r", encoding="utf-8") as fh:
+            saved = json.load(fh).get("features")
+        if saved is not None and list(saved) != list(features):
+            raise ValueError(
+                "Frozen model feature ORDER/NAMES differ from the current run.\n"
+                f"  model manifest: {saved}\n  current:        {list(features)}")
+    else:
+        print(f"[frozen] WARNING: no manifest at {manifest_path}; feature order not verified "
+              f"(only the count of {len(features)} was checked).")
+    return FrozenBoosterClassifier(booster=booster, classes=(LABEL_LOSS, LABEL_WIN))
 
 
 def find_debounced_signals(y_proba: np.ndarray, threshold: float, hysteresis: float = HYSTERESIS_BUFFER) -> np.ndarray:
@@ -1063,9 +1131,26 @@ if __name__ == "__main__":
     print(f"TRADE_DIRECTION={TRADE_DIRECTION!r} -> INVERT_RETURNS={INVERT_RETURNS} "
           f"(mirrors executor.py's actual fade/snapback semantics)")
 
+    # ---- Training mode (see ml_shared_config.TRAIN_MODE) ----
+    rolling_window_bars = (ROLLING_TRAIN_BLOCKS * TEST_BLOCK_SIZE) if TRAIN_MODE == "rolling" else None
+    frozen_clf = None
+    print(f"\n[TRAIN_MODE] {TRAIN_MODE}", end="")
+    if TRAIN_MODE == "rolling":
+        print(f" | window = last {ROLLING_TRAIN_BLOCKS} blocks x {TEST_BLOCK_SIZE} rows = {rolling_window_bars} rows")
+    elif TRAIN_MODE == "frozen":
+        frozen_clf = load_frozen_model(FROZEN_MODEL_PATH, features)
+        print(f" | model = {FROZEN_MODEL_PATH} | NO retraining, NO model export")
+        print("[frozen] CAUTION: a model exported by this script is fit on 100% of the data, so "
+              "scoring it on these folds is IN-SAMPLE and will look better than live. For an "
+              "honest read, score it on data newer than its training cutoff (e.g. set "
+              "MATCHED_TAG to a later day).")
+    else:
+        print(" | refit on all purged history each fold")
+
     splitter = purged_chronological_splits(
         datetimes, n_samples=N_RANDOM_SAMPLES, block_size=TEST_BLOCK_SIZE,
-        horizon_seconds=LOOKAHEAD_SECONDS, embargo_seconds=EMBARGO_SECONDS
+        horizon_seconds=LOOKAHEAD_SECONDS, embargo_seconds=EMBARGO_SECONDS,
+        window_bars=rolling_window_bars,
     )
 
     print(f"\n--- Starting Walk-Forward (requested up to {N_RANDOM_SAMPLES} non-overlapping folds; "
@@ -1103,19 +1188,25 @@ if __name__ == "__main__":
         X_train, X_test = X[train_idx], X[test_idx]
         y_train, y_test = y[train_idx], y[test_idx]
 
-        if len(X_train) == 0 or len(np.unique(y_train)) < 2:
-            print(f"Fold {fold} | skipped — invalid training data distribution.")
-            continue
+        if TRAIN_MODE == "frozen":
+            clf = frozen_clf
+        else:
+            if len(X_train) == 0 or len(np.unique(y_train)) < 2:
+                print(f"Fold {fold} | skipped — invalid training data distribution.")
+                continue
 
-        clf = lgb.LGBMClassifier(
-            n_estimators=200, learning_rate=0.01, max_depth=3, num_leaves=31,
-            min_child_samples=20, subsample=0.8, colsample_bytree=0.8,
-            class_weight='balanced', random_state=42, n_jobs=1, verbose=-1,
-        )
-        clf.fit(X_train, y_train)
+            clf = lgb.LGBMClassifier(
+                n_estimators=200, learning_rate=0.01, max_depth=3, num_leaves=31,
+                min_child_samples=20, subsample=0.8, colsample_bytree=0.8,
+                class_weight='balanced', random_state=42, n_jobs=1, verbose=-1,
+            )
+            clf.fit(X_train, y_train)
 
         # --- Export this fold's model + OOS test window (see STEP 6a) ---
+        # (skipped in frozen mode: there is no per-fold model to export)
         try:
+            if TRAIN_MODE == "frozen":
+                raise StopIteration
             mdl_path = os.path.join(wf_dir, f"fold_{fold:03d}.txt")
             clf.booster_.save_model(mdl_path)
             ms0 = int(datetimes[test_idx[0]].astype("datetime64[s]").astype(np.int64)) * 1000
@@ -1130,6 +1221,8 @@ if __name__ == "__main__":
             })
             with open(os.path.join(wf_dir, "catalog.json"), "w", encoding="utf-8") as fh:
                 json.dump(wf_catalog, fh, indent=2)
+        except StopIteration:
+            pass
         except Exception as _wf_err:
             print(f"Fold {fold:02d} | WF model export failed: {_wf_err}")
 
@@ -1139,7 +1232,7 @@ if __name__ == "__main__":
             n_sample = min(1000, len(X_test))
             sample_idx = np.random.RandomState(42).choice(len(X_test), n_sample, replace=False)
             X_test_sampled = X_test[sample_idx]
-            explainer = shap.TreeExplainer(clf)
+            explainer = shap.TreeExplainer(clf.booster_ if TRAIN_MODE == "frozen" else clf)
             shap_vals = explainer.shap_values(X_test_sampled)
 
             if isinstance(shap_vals, list):
@@ -1469,7 +1562,9 @@ if __name__ == "__main__":
     # ------------------------------------------------------------------
     # STEP 12 — Export Production Model
     # ------------------------------------------------------------------
-    if EXPORT_PRODUCTION_MODEL:
+    if EXPORT_PRODUCTION_MODEL and TRAIN_MODE == "frozen":
+        print("\n[frozen] production-model export skipped (would overwrite the model being evaluated).")
+    elif EXPORT_PRODUCTION_MODEL:
         print("\n" + "=" * 70)
         print("EXPORTING PRODUCTION MODEL")
         print("=" * 70)
@@ -1479,7 +1574,12 @@ if __name__ == "__main__":
             min_child_samples=20, subsample=0.8, colsample_bytree=0.8,
             class_weight='balanced', random_state=42, n_jobs=-1, verbose=-1,
         )
-        final_clf.fit(X, y)
+        if TRAIN_MODE == "rolling":
+            # Production model mirrors the rolling policy: newest window only.
+            X_fit, y_fit = X[-rolling_window_bars:], y[-rolling_window_bars:]
+        else:
+            X_fit, y_fit = X, y
+        final_clf.fit(X_fit, y_fit)
 
         model_dir = os.path.dirname(os.path.abspath(MODEL_PATH))
         if model_dir:
@@ -1488,14 +1588,15 @@ if __name__ == "__main__":
         print(f"Model saved to: {MODEL_PATH}")
 
         manifest_path = os.path.splitext(MODEL_PATH)[0] + ".features.json"
-        label_counts_export = {CLASS_NAMES[k]: int((y == k).sum()) for k in np.unique(y)}
+        label_counts_export = {CLASS_NAMES[k]: int((y_fit == k).sum()) for k in np.unique(y_fit)}
         manifest = {
             "features": features,
             "n_features": len(features),
             "includes_orderflow": USE_ORDERFLOW_FEATURES,
             "orderflow_features": [c for c in ORDERFLOW_FEATURE_COLUMNS if c in features],
             "base_features": list(FEATURE_COLUMNS),
-            "trained_rows": int(len(X)),
+            "trained_rows": int(len(X_fit)),
+            "train_mode": TRAIN_MODE,
             "trained_at_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(),
             "label_counts": label_counts_export,
             "rr_ratio": RR_RATIO,
@@ -1518,7 +1619,8 @@ if __name__ == "__main__":
             tag = " [orderflow]" if f in ORDERFLOW_FEATURE_COLUMNS else ""
             print(f"  [{i}] {f}{tag}")
 
-        print("\nNOTE: this export model is fit on 100% of available hunting-zone")
+        print(f"\nNOTE: this export model ({TRAIN_MODE}) is fit on "
+              f"{'the newest window of' if TRAIN_MODE == 'rolling' else '100% of'} available hunting-zone")
         print("data (no holdout) — it is NOT itself a forward-performance estimate.")
         print("Use the walk-forward table above for that; this step only produces")
         print("the artifact executor.py should load.")

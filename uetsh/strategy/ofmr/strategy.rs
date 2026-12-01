@@ -623,6 +623,12 @@ impl StateBuilder for OfmrStrategy {
     }
 }
 
+/// Strategy bundle worker entry point; the shared worker runtime owns UDS and
+/// order routing while this adapter supplies OFMR's features and rules.
+pub fn worker(socket_path: &str, symbol: &str) -> Result<(), String> {
+    super::worker::run(socket_path, symbol)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

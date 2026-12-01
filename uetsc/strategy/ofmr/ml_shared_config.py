@@ -130,4 +130,23 @@ ORDERFLOW_FEATURE_COLUMNS = [
 # very long datasets (it materializes one numpy column per feature).
 # ============================================================================
 TRADE_FEATURE_WINDOWS = True
- 
+
+# ============================================================================
+# TRAINING MODE for the research walk-forward (ml_state_optimized.py)
+# ----------------------------------------------------------------------------
+#   "expanding" (DEFAULT, previous behaviour): every fold refits on ALL
+#               purged history before its test block (first test block starts
+#               after the initial 35% of the data).
+#   "rolling"   every fold refits on only the most recent ROLLING_TRAIN_BLOCKS
+#               test-block-sized windows of purged history (older data dropped).
+#               Same folds / test blocks as "expanding", so results compare 1:1.
+#   "frozen"    NO training. Loads an existing LightGBM .txt model once and
+#               scores every fold's test block with it. Nothing is written to
+#               build/walkforward_models/ and the production model is NOT
+#               re-exported (so the loaded file is never overwritten).
+# Override per run without editing code:
+#   OFMR_TRAIN_MODE=rolling OFMR_ROLLING_BLOCKS=8 python ml_state_optimized.py
+# ============================================================================
+TRAIN_MODE = "frozen"        # "expanding" | "rolling" | "frozen"
+ROLLING_TRAIN_BLOCKS = 4        # rolling only: window size in test blocks
+FROZEN_MODEL_PATH = MODEL_PATH  # frozen only: which .txt to load

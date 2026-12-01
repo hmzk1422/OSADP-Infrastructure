@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from uetsh.playback.lazy_loader import LazyOnlineDataLoader, MarketBar
+from uetsh.playback.lazy_loader import CryptoHFTBarStream, MarketBar
 
 
 @dataclass(frozen=True)
@@ -49,50 +49,112 @@ class ChunkTelemetry:
 class PurgedWalkForwardRunner:
     def __init__(
         self,
-        symbol: str = "BTCUSDT",
-        start_date: str = "2024-01-01",
-        end_date: str = "2026-01-01",
-        n_chunks: int = 24,
-        bar_seconds: float = 1.0,
+        symbol: str,
+        start_date: str = "2025-07-01",
+        end_date: str = "2025-07-02",
+        chunk_size: int = 2000,
+        batch_size: int = 5000,
+        bar_seconds: float = 0.0,
         fee_bps: float = 4.0,
         starting_capital: float = 10_000.0,
-        purge_bars: int = 10,
-        embargo_bars: int = 10,
-        source: str = "cryptol2",
+        source: str = "cryptohftdata",
         live_display: bool = True,
+        max_bars: int | None = None,
         on_trade: Callable[[str, int, float, str], None] | None = None,
         on_chunk_telemetry: Callable[[ChunkTelemetry], None] | None = None,
+        on_batch_loaded: Callable[[int, int, int], None] | None = None,
+        strategy: str = "momentum",
+        strategy_settings: dict[str, Any] | None = None,
+        stream: CryptoHFTBarStream | None = None,
     ):
         self.symbol = symbol.upper()
         self.start_date = start_date
         self.end_date = end_date
-        self.n_chunks = max(1, n_chunks)
+        self.chunk_size = max(1, chunk_size)
+        self.batch_size = max(1, batch_size)
         self.bar_seconds = bar_seconds
         self.fee_bps = fee_bps
         self.starting_capital = starting_capital
-        self.purge_bars = purge_bars
-        self.embargo_bars = embargo_bars
         self.source = source
         self.live_display = live_display
+        self.max_bars = max_bars
         self.on_trade = on_trade
         self.on_chunk_telemetry = on_chunk_telemetry
-
-        self.loader = LazyOnlineDataLoader(
-            symbol=self.symbol,
-            start_date=self.start_date,
-            end_date=self.end_date,
-            bar_seconds=self.bar_seconds,
-            source=self.source,
-        )
+        self.on_batch_loaded = on_batch_loaded
+        self.strategy = strategy.lower()
+        self.strategy_settings = dict(strategy_settings or {})
+        self.stream = stream
+        if self.strategy not in {"momentum", "example_strategy"}:
+            raise ValueError(
+                "online CryptoHFT PWF supports momentum and example_strategy; "
+                "OFMR requires its complete feature/model playback path"
+            )
+        self.last_download_summary: dict[str, Any] | None = None
 
     def run(self) -> tuple[list[PathMetrics], list[ChunkTelemetry]]:
-        """Run the configured month-chunked walk-forward simulation."""
+        """Run purged walk-forward with strict online lazy loading.
+
+        Data is fetched from CryptoHFT in ``batch_size``-bar batches.
+        Purged walk-forward consumes bars in ``chunk_size``-bar chunks,
+        independent of the batch boundary.  When a chunk needs more bars
+        than are currently buffered, the stream transparently loads the
+        next batch (the "interrupt + lazy load" pattern).
+
+        Example (chunk_size=2000, batch_size=5000)::
+
+            chunk 1: 2000 bars  (from batch 1, 3000 left)
+            chunk 2: 2000 bars  (from batch 1, 1000 left)
+            chunk 3: 1000 bars  (rest of batch 1)  ->  load_more() -> batch 2
+            chunk 3: 1000 bars  (from batch 2, completes 2000-bar chunk)
+            chunk 4: 2000 bars  (from batch 2, 2000 left)
+            chunk 5: 2000 bars  (from batch 2, 0 left)  ->  DONE
+        """
         print(f"\n[PWF] Starting Purged Walk-Forward Playback for {self.symbol}")
-        print(f"[PWF] Period: {self.start_date} -> {self.end_date} | Telemetry Chunks: {self.n_chunks}")
-        print(f"[PWF] Lazy Loading: 1-month chunks from {self.source} with forward prefetching")
+        print(
+            f"[PWF] Period: {self.start_date} -> {self.end_date} | "
+            f"Chunk: {self.chunk_size} bars | Lazy batch: {self.batch_size} bars | "
+            f"Source: {self.source} (online CryptoHFT)"
+        )
         print("-" * 78)
 
-        # Simulation state
+        start_ms = int(
+            datetime.datetime.fromisoformat(self.start_date)
+            .replace(tzinfo=datetime.timezone.utc)
+            .timestamp()
+            * 1000
+        )
+        end_ms = int(
+            datetime.datetime.fromisoformat(self.end_date)
+            .replace(tzinfo=datetime.timezone.utc)
+            .timestamp()
+            * 1000
+        )
+
+        def _handle_batch(batch_num: int, count: int, total: int) -> None:
+            if self.live_display:
+                if batch_num == 1:
+                    print(f"[LAZY LOAD] Batch #{batch_num}: loaded {count:,} bars (total={total:,})")
+                else:
+                    print(f"[INTERRUPT -> LAZY LOAD] Batch #{batch_num}: loaded +{count:,} bars (total={total:,})")
+            if self.on_batch_loaded:
+                self.on_batch_loaded(batch_num, count, total)
+
+        stream = self.stream
+        if stream is None:
+            stream = CryptoHFTBarStream(
+                symbol=self.symbol,
+                start_date=self.start_date,
+                end_date=self.end_date,
+                bar_seconds=self.bar_seconds,
+                batch_size=self.batch_size,
+                source=self.source,
+                on_batch_loaded=_handle_batch,
+            )
+            stream.set_range(start_ms, end_ms)
+        if stream.total_loaded() == 0:
+            stream.load_more()  # prime the pump with the first batch
+
+        # ------------------------------------------------------------------ state
         capital = self.starting_capital
         position: str = "FLAT"  # FLAT, LONG, SHORT
         position_size: float = 0.0
@@ -105,44 +167,74 @@ class PurgedWalkForwardRunner:
         trade_returns: list[float] = []
         trades_count = 0
 
-        # Bar streamer
-        bar_iter = self.loader.stream_bars()
+        price_history: list[float] = []
 
-        # Collect bars into memory chunk-by-chunk for telemetry evaluation
-        # First bar to establish timeline
-        try:
-            first_bar = next(bar_iter)
-        except StopIteration:
-            return [], []
-
-        all_bars_processed = 0
-        current_chunk_idx = 0
-        chunk_start_ts = first_bar.timestamp_ms
+        # ------------------------------------------------------------------ chunk tracking
+        bars_in_chunk = 0
+        chunk_start_ts: int | None = None
         chunk_start_capital = capital
         chunk_bars = 0
         chunk_trades = 0
         chunk_telemetries: list[ChunkTelemetry] = []
+        current_chunk_idx = 0
 
-        # Time range in ms
-        dt_start = datetime.datetime.fromisoformat(self.start_date).replace(tzinfo=datetime.timezone.utc)
-        dt_end = datetime.datetime.fromisoformat(self.end_date).replace(tzinfo=datetime.timezone.utc)
-        total_span_ms = max(1, int((dt_end - dt_start).total_seconds() * 1000))
-        chunk_span_ms = total_span_ms // self.n_chunks
+        # ------------------------------------------------------------------ main loop
+        first_bar = True
+        cur_bar: MarketBar | None = None
+        total_bars_seen = 0
+        while True:
+            if self.max_bars is not None and total_bars_seen >= self.max_bars:
+                break
+            try:
+                cur_bar = next(stream)
+            except StopIteration:
+                break
+            total_bars_seen += 1
 
-        # Walk-forward simple momentum / OFMR baseline rule for live simulation
-        price_history: list[float] = [first_bar.price]
+            if first_bar:
+                chunk_start_ts = cur_bar.timestamp_ms
+                first_bar = False
 
-        cur_bar: MarketBar | None = first_bar
-        while cur_bar is not None:
-            all_bars_processed += 1
+            bars_in_chunk += 1
             chunk_bars += 1
             price_history.append(cur_bar.price)
             if len(price_history) > 50:
                 price_history.pop(0)
 
-            # Strategy decision logic
+            # The example bundle shares its rolling-deviation signal with the
+            # Rust strategy. The momentum branch remains an explicit baseline.
             decision = "HOLD"
-            if len(price_history) >= 15:
+            if self.strategy == "example_strategy":
+                window = int(self.strategy_settings.get("window", 5))
+                long_above = float(self.strategy_settings.get("long_above", 1.0))
+                short_below = float(self.strategy_settings.get("short_below", -1.0))
+                if window < 1 or short_below >= long_above:
+                    raise ValueError("invalid example_strategy window or thresholds")
+                deviation = cur_bar.price - float(np.mean(price_history[-window:]))
+                if position == "FLAT":
+                    if deviation > long_above:
+                        decision = "ENTER_LONG"
+                    elif deviation < short_below:
+                        decision = "ENTER_SHORT"
+                elif position == "LONG":
+                    ret = (cur_bar.bid - entry_price) / entry_price
+                    held_ms = cur_bar.timestamp_ms - entry_ts
+                    if (
+                        ret >= self.strategy_settings.get("take_profit_pct", 0.02)
+                        or ret <= -self.strategy_settings.get("stop_loss_pct", 0.01)
+                        or held_ms >= self.strategy_settings.get("max_hold_seconds", 300) * 1_000
+                    ):
+                        decision = "EXIT"
+                elif position == "SHORT":
+                    ret = (entry_price - cur_bar.ask) / entry_price
+                    held_ms = cur_bar.timestamp_ms - entry_ts
+                    if (
+                        ret >= self.strategy_settings.get("take_profit_pct", 0.02)
+                        or ret <= -self.strategy_settings.get("stop_loss_pct", 0.01)
+                        or held_ms >= self.strategy_settings.get("max_hold_seconds", 300) * 1_000
+                    ):
+                        decision = "EXIT"
+            elif len(price_history) >= 15:
                 roc_3 = (price_history[-1] - price_history[-3]) / price_history[-3]
                 roc_10 = (price_history[-1] - price_history[-10]) / price_history[-10]
 
@@ -221,8 +313,8 @@ class PurgedWalkForwardRunner:
             if dd > max_drawdown:
                 max_drawdown = dd
 
-            # Check chunk boundary for telemetry
-            if (cur_bar.timestamp_ms - chunk_start_ts >= chunk_span_ms) or (cur_bar is None):
+            # --- chunk boundary: every chunk_size bars (independent of batch) ---
+            if bars_in_chunk >= self.chunk_size:
                 chunk_ret = (current_eq - chunk_start_capital) / max(chunk_start_capital, 1.0)
                 telem = ChunkTelemetry(
                     chunk_index=current_chunk_idx,
@@ -238,22 +330,48 @@ class PurgedWalkForwardRunner:
                 if self.on_chunk_telemetry:
                     self.on_chunk_telemetry(telem)
 
-                # Summary output per chunk
-                print(f"[Telemetry Chunk {current_chunk_idx + 1:02d}/{self.n_chunks:02d}] "
-                      f"Bars: {chunk_bars:,} | Trades: {chunk_trades:3d} | "
-                      f"Equity: ${current_eq:10.2f} | Return: {chunk_ret:+.2%} | MaxDD: {dd:.2%}")
+                if self.live_display:
+                    print(
+                        f"[Telemetry Chunk {current_chunk_idx + 1}] "
+                        f"Bars: {chunk_bars:,} | Trades: {chunk_trades:3d} | "
+                        f"Equity: ${current_eq:10.2f} | Return: {chunk_ret:+.2%} | MaxDD: {dd:.2%}"
+                    )
 
                 current_chunk_idx += 1
                 chunk_start_ts = cur_bar.timestamp_ms
                 chunk_start_capital = current_eq
                 chunk_bars = 0
                 chunk_trades = 0
+                bars_in_chunk = 0
 
-            # Next bar
-            try:
-                cur_bar = next(bar_iter)
-            except StopIteration:
-                cur_bar = None
+        # Final partial chunk
+        if chunk_bars > 0 and cur_bar is not None:
+            current_eq = capital
+            if position == "LONG":
+                current_eq += (cur_bar.bid - entry_price) * position_size
+            elif position == "SHORT":
+                current_eq += (entry_price - cur_bar.ask) * position_size
+            chunk_ret = (current_eq - chunk_start_capital) / max(chunk_start_capital, 1.0)
+            dd = (peak_capital - current_eq) / peak_capital
+            telem = ChunkTelemetry(
+                chunk_index=current_chunk_idx,
+                start_timestamp_ms=chunk_start_ts,
+                end_timestamp_ms=cur_bar.timestamp_ms,
+                bars_processed=chunk_bars,
+                trades_executed=chunk_trades,
+                current_equity=current_eq,
+                chunk_return=chunk_ret,
+                drawdown=dd,
+            )
+            chunk_telemetries.append(telem)
+            if self.on_chunk_telemetry:
+                self.on_chunk_telemetry(telem)
+            if self.live_display:
+                print(
+                    f"[Telemetry Chunk {current_chunk_idx + 1} (final)] "
+                    f"Bars: {chunk_bars:,} | Trades: {chunk_trades:3d} | "
+                    f"Equity: ${current_eq:10.2f} | Return: {chunk_ret:+.2%} | MaxDD: {dd:.2%}"
+                )
 
         # Final metrics
         total_return = (capital - self.starting_capital) / self.starting_capital
@@ -272,6 +390,7 @@ class PurgedWalkForwardRunner:
             trade_returns=tuple(trade_returns),
         )
 
+        self.last_download_summary = stream.download_summary()
         return [metrics], chunk_telemetries
 
 
@@ -280,14 +399,18 @@ def run_purged_walk_forward(
 ) -> tuple[list[PathMetrics], list[ChunkTelemetry]]:
     """Entry point for Purged Walk-Forward validation with lazy loading."""
     runner = PurgedWalkForwardRunner(
-        symbol=settings.get("symbol", "BTCUSDT"),
-        start_date=settings.get("start_date", "2024-01-01"),
-        end_date=settings.get("end_date", "2026-01-01"),
-        n_chunks=int(settings.get("n_chunks", 24)),
-        bar_seconds=float(settings.get("bar_seconds", 1.0)),
+        symbol=settings["symbol"],
+        start_date=settings.get("start_date", "2025-07-01"),
+        end_date=settings.get("end_date", "2025-07-02"),
+        chunk_size=int(settings.get("chunk_size", 2000)),
+        batch_size=int(settings.get("batch_size", 5000)),
+        bar_seconds=float(settings.get("bar_seconds", 0.0)),
         fee_bps=float(settings.get("fee_bps", 4.0)),
         starting_capital=float(settings.get("starting_capital", 10_000.0)),
-        source=str(settings.get("source", "cryptol2")),
+        source=str(settings.get("source", "cryptohftdata")),
         live_display=settings.get("live_display", True),
+        max_bars=settings.get("max_bars"),
+        strategy=str(settings.get("strategy", "momentum")),
+        strategy_settings=settings.get("strategy_settings", {}),
     )
     return runner.run()

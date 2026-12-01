@@ -181,32 +181,40 @@ fill/account reconciliation and authoritative portfolio persistence are not
 connected. Trade, portfolio, and telemetry RocksDB records are best-effort
 development records, not a reconciled account ledger.
 
-# Offline playback
+# Research playback
 
-Offline research is independent of the execution mode and never connects to
-an exchange. Run `run ofmr@pwf`, `run ofmr@cpcv`, or `run ofmr@mc` to select
-purged walk-forward, CPCV, or Monte Carlo. Available strategies are compiled
-into the executable from modules under `uetsh/strategy/`, including the
-minimal `example_strategy` reference bundle. Results,
-including the equity-path CSV and terminal path chart, are written under
-`market_data/live_db/playback/`. The Python runner can also be invoked directly
-with `python -m uetsh.playback`. Configure inputs and method-specific settings
-in `uetsh/config/execution.yaml`, `execution_cpcv.yaml`, and `execution_mc.yaml`.
-CryptoL2 inputs are projected and aggregated to the configured bar interval
-one Parquet file at a time before collection, keeping raw event rows out of the
-backtest's in-memory working set. If live `strategy@asset` instances and
-research selectors are passed to the same `run` command, research completes
-before the live dashboard starts.
+Research playback is independent of live execution and never submits exchange
+orders. Three system configs select the method: `execution_pwf.yaml`,
+`execution_mc.yaml`, and `execution_cpcv.yaml`. Select a compiled bundle and
+symbol as `strategy@ticker`; for example, `example_strategy@ethusdt`. For the
+online PWF config:
 
-The `cryptol2` source currently scans locally staged Parquet files; it is not a
-remote online reader and does not implement month-at-a-time download/cleanup.
-The separate `LazyOnlineDataLoader` also has no remote adapter: it rejects
-`cryptol2`/`cryptol1` rather than silently substituting generated prices, and
-supports `source: synthetic` only for isolated tests.
-CryptoHFTData L2 history currently starts on 2025-06-28, so it cannot supply a
-2024 CPCV or walk-forward range. Playback also runs its research evaluator; it
-does not yet stream historical decisions and fills through the live dashboard.
+```powershell
+$env:UETS_EXECUTION_CONFIG = "uetsh/config/execution_pwf.yaml"
+cargo run --release --manifest-path uetsh\Cargo.toml --bin dev_test -- run example_strategy@ethusdt
+```
 
-Run `python tests/test_playback_runner.py` to execute the research methods plus
-OFMR playback against state-space and CryptoL2 fixtures; success prints
-`SUCCESSFUL`.
+The CryptoHFTData reader downloads and processes one ETHUSDT hourly L2 file at
+a time, aggregates bars, and drops consumed batches. It writes a result report
+with the requested and observed timestamps, processed-bar count, downloaded
+files/bytes, and maximum buffered bars. Set `CRYPTOHFTDATA_API_KEY` for the
+real-data run. That config currently spans 2025-06-28 through 2026-12-01
+(end-exclusive, 521 days), which is the configured available window; it is
+short of a full 18 months. The configured `example_strategy` path has row-level
+signal parity against its compiled Rust bundle. The online price-bar runner
+also accepts the momentum baseline; OFMR's full model/features are evaluated
+through its dedicated local CryptoL2/state-space path, not approximated by
+price-only online data.
+
+CPCV and Monte Carlo use their own YAML files and accept strategy/ticker
+overrides; their strategy and symbol lists are system defaults, not fixed
+OFMR/BTC settings. Local CryptoL2 Parquet is projected and aggregated before
+materialization. Results and equity paths are written under
+`market_data/live_db/playback/`. This research evaluator records backtest
+metrics; it does not route historical fills through the live exchange worker.
+
+Run `cargo test --manifest-path uetsh\Cargo.toml --lib -j1`,
+`python -m unittest tests.test_production_and_playback -v`, and
+`python -m unittest tests.test_playback_runner -v` for the deterministic unit,
+loader, method, and strategy-parity evidence. The real-data integration test is
+skipped unless the CryptoHFTData API key is set.

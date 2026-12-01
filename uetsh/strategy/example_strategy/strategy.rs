@@ -21,6 +21,20 @@ impl ExampleRules {
             short_below: -1.0,
         }
     }
+
+    pub fn with_settings(settings: &super::Settings) -> Result<Self, String> {
+        if settings.rules.feature != "dz" {
+            return Err(format!(
+                "example strategy emits only 'dz', but trade.yaml selects '{}'",
+                settings.rules.feature
+            ));
+        }
+        Ok(Self {
+            feature: settings.rules.feature.clone(),
+            long_above: settings.rules.long_above,
+            short_below: settings.rules.short_below,
+        })
+    }
 }
 
 impl Default for ExampleRules {
@@ -49,6 +63,12 @@ impl StateBuilder for ExampleRules {
             (Decision::Hold, _) => Decision::Hold,
         }
     }
+}
+
+/// Strategy bundle worker entry point; socket framing and order execution are
+/// delegated to the shared worker runtime.
+pub fn worker(socket_path: &str, symbol: &str) -> Result<(), String> {
+    super::worker::run(socket_path, symbol)
 }
 
 #[cfg(test)]

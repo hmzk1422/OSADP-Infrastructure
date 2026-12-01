@@ -10,7 +10,11 @@ use crate::core::feature::FeatureRow;
 use crate::core::strategy::{Decision, MarketState, Position};
 use crate::strategy::{LiveStrategy, load_strategy, warmup::HistorySeedGate};
 
-/// Folders under `uetsh/strategy/` holding a strategy bundle.
+/// Folders under `uetsh/strategy/` that declare a loadable bundle.
+///
+/// `trade.yaml` is the discovery marker. `mod.rs` is required because this
+/// runtime uses compiled Rust strategy code; unknown on-disk bundles are not
+/// advertised as runnable until they are compiled into the registry.
 pub fn discover_strategy_dirs() -> Vec<String> {
     let dir = crate::runtime_paths::package_dir().join("strategy");
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -28,7 +32,7 @@ pub fn discover_strategy_dirs() -> Vec<String> {
         if name.starts_with('.') || name == "target" {
             continue;
         }
-        if path.join("mod.rs").is_file() {
+        if path.join("trade.yaml").is_file() && path.join("mod.rs").is_file() {
             out.push(name.to_string());
         }
     }

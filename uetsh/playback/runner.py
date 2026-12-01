@@ -1515,8 +1515,104 @@ def _save_results(
         "total_trades": sum(m.trades for m in metrics),
         "created_at_utc": ts,
     }
+    if extra:
+        summary.update(extra)
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return run_dir
+
+
+def _run_cryptohft_pwf(
+    playback: dict[str, Any],
+    *,
+    strategy_type: str,
+    symbol_override: str | None,
+) -> str:
+    """Run PWF against hourly CryptoHFT files without staging the full range."""
+    from uetsh.playback.purged_walk_forward import PurgedWalkForwardRunner
+
+    settings = dict(playback.get("cryptohftdata", {}))
+    symbol = (symbol_override or settings.get("symbol") or "ETHUSDT").upper()
+    start_date = str(settings.get("start_date", "2025-06-28"))
+    end_date = str(settings.get("end_date", "2026-12-01"))
+    bar_seconds = float(settings.get("bar_seconds", playback.get("bar_seconds", 300.0)))
+    if not np.isfinite(bar_seconds) or bar_seconds <= 0.0:
+        raise ValueError("cryptohftdata PWF requires positive bar_seconds to bound each hourly batch")
+    strategy_settings: dict[str, Any] = {}
+    if strategy_type == "example_strategy":
+        strategy_path = ROOT / "uetsc" / "strategy" / "example_strategy" / "trade.yaml"
+        if not strategy_path.is_file():
+            strategy_path = ROOT / "uetsh" / "strategy" / "example_strategy" / "trade.yaml"
+        bundle = yaml.safe_load(strategy_path.read_text(encoding="utf-8")) or {}
+        strategy_settings = {
+            "window": int(bundle.get("feature", {}).get("window", 5)),
+            "long_above": float(bundle.get("rules", {}).get("long_above", 1.0)),
+            "short_below": float(bundle.get("rules", {}).get("short_below", -1.0)),
+            "stop_loss_pct": float(bundle.get("risk", {}).get("stop_loss_pct", 0.01)),
+            "take_profit_pct": float(bundle.get("risk", {}).get("take_profit_pct", 0.02)),
+            "max_hold_seconds": int(bundle.get("risk", {}).get("max_hold_seconds", 300)),
+        }
+    runner = PurgedWalkForwardRunner(
+        symbol=symbol,
+        start_date=start_date,
+        end_date=end_date,
+        chunk_size=int(settings.get("chunk_size", 2000)),
+        batch_size=int(settings.get("batch_size", 5000)),
+        bar_seconds=bar_seconds,
+        fee_bps=float(settings.get("fee_bps", playback.get("fee_bps", 4.0))),
+        starting_capital=float(settings.get("starting_capital", playback.get("starting_capital", 10_000.0))),
+        source="cryptohftdata",
+        live_display=bool(settings.get("live_display", False)),
+        max_bars=settings.get("max_bars"),
+        strategy=strategy_type,
+        strategy_settings=strategy_settings,
+    )
+    paths, chunks = runner.run()
+    if not paths:
+        raise ValueError("CryptoHFT playback produced no result paths")
+    metrics = [
+        PathMetrics(
+            cumulative_return=path.cumulative_return,
+            expectancy_per_trade=path.expectancy_per_trade,
+            max_drawdown=path.max_drawdown,
+            sortino=path.sortino,
+            trades=path.trades,
+            equity_path=path.equity_path,
+            trade_returns=path.trade_returns,
+        )
+        for path in paths
+    ]
+    bars_processed = sum(chunk.bars_processed for chunk in chunks)
+    downloaded = runner.last_download_summary or {}
+    start_ms = chunks[0].start_timestamp_ms if chunks else None
+    end_ms = chunks[-1].end_timestamp_ms if chunks else None
+    report = (
+        f"Playback report: purged_walk_forward\n"
+        f"Strategy: {strategy_type}\nSymbol: {symbol}\n"
+        f"Data range requested: {start_date} to {end_date} (end exclusive)\n"
+        f"Bars processed: {bars_processed:,}\n"
+        f"Hourly files downloaded: {downloaded.get('files_downloaded', 0):,}\n"
+        f"Bytes downloaded: {downloaded.get('bytes_downloaded', 0):,}\n"
+        f"Chunks processed: {len(chunks):,}\n"
+        f"Average expectancy per trade: {metrics[0].expectancy_per_trade:.6f}\n"
+        f"Trades: {metrics[0].trades:,}"
+    )
+    run_dir = _save_results(
+        "purged_walk_forward", "cryptohftdata", strategy_type, metrics, report,
+        extra={
+            "symbol": symbol,
+            "requested_start_date": start_date,
+            "requested_end_date_exclusive": end_date,
+            "start_timestamp_ms": start_ms,
+            "end_timestamp_ms": end_ms,
+            "bars_processed": bars_processed,
+            "chunks_processed": len(chunks),
+            "lazy_download": downloaded,
+        },
+    )
+    print(report)
+    print(f"\n[results] saved to {run_dir}")
+    print("SUCCESS")
+    return report
 
     valid = np.isfinite(mid) & (mid > 0)
     timestamps = timestamps[valid]
@@ -1532,7 +1628,27 @@ def _run_playback(
     *,
     method_override: str | None = None,
     strategy_override: str | None = None,
+    symbol_override: str | None = None,
 ) -> str:
+    playback = dict(playback)
+    if symbol_override:
+        selected_symbol = symbol_override.strip().upper()
+        if not selected_symbol or not all(ch.isalnum() or ch in "_-" for ch in selected_symbol):
+            raise ValueError("--symbol must contain only letters, digits, '_' or '-'")
+        for source_name in ("cryptol2_offline", "cryptol2"):
+            source_settings = dict(playback.get(source_name, {}))
+            configured_symbol = str(source_settings.get("symbol", "")).upper()
+            source_settings["symbol"] = selected_symbol
+            # A symbol-specific trained state-space artifact cannot be reused
+            # for another ticker. Fall back to the configured general strategy
+            # path instead of silently applying a BTC model to ETH.
+            if configured_symbol and configured_symbol != selected_symbol:
+                source_settings.pop("state_space_path", None)
+                source_settings.pop("state_space_manifest", None)
+            playback[source_name] = source_settings
+        synthetic_settings = dict(playback.get("synthetic", {}))
+        synthetic_settings["symbol"] = selected_symbol
+        playback["synthetic"] = synthetic_settings
     method = str(method_override or playback.get("method", "purged_walk_forward")).lower()
     threshold = float(playback.get("max_abs_correlation", 0.5))
     max_paths = int(playback.get("max_paths", 100_000))
@@ -1567,6 +1683,17 @@ def _run_playback(
     strategy_type = str(strategy_override or strategy.get("type", "momentum")).lower()
     if strategy_type not in {"momentum", "ofmr", "example_strategy"}:
         raise ValueError("playback.strategy.type must name a supported strategy folder")
+    if source == "cryptohftdata":
+        if method != "purged_walk_forward":
+            raise ValueError(
+                "CryptoHFT lazy streaming currently supports purged_walk_forward; "
+                "CPCV and Monte Carlo use the locally staged source"
+            )
+        return _run_cryptohft_pwf(
+            playback,
+            strategy_type=strategy_type,
+            symbol_override=symbol_override,
+        )
 
     synthetic_settings = dict(playback.get("synthetic", {}))
     synthetic_settings.setdefault("n_bars", n_bars)
@@ -1640,7 +1767,19 @@ def _run_playback(
     else:
         raise ValueError("playback.source must be cryptol2_offline, cryptol2, synthetic, or state_space")
 
-    strategy_settings = dict(strategy)
+    strategy_settings: dict[str, Any] = {}
+    if strategy_type == "example_strategy":
+        bundle_path = ROOT / "uetsc" / "strategy" / "example_strategy" / "trade.yaml"
+        if not bundle_path.is_file():
+            bundle_path = ROOT / "uetsh" / "strategy" / "example_strategy" / "trade.yaml"
+        bundle = yaml.safe_load(bundle_path.read_text(encoding="utf-8")) or {}
+        strategy_settings.update({
+            "window": int(bundle.get("feature", {}).get("window", 5)),
+            "long_above": float(bundle.get("rules", {}).get("long_above", 1.0)),
+            "short_below": float(bundle.get("rules", {}).get("short_below", -1.0)),
+        })
+    strategy_settings.update(strategy)
+    strategy_settings["type"] = strategy_type
     strategy_settings.setdefault("lookback_bars", 5)
     strategy_settings.setdefault("entry_threshold", 0.0)
     strategy_settings["fee_bps"] = float(playback.get("fee_bps", 4.0))
@@ -1750,6 +1889,7 @@ def _run_playback(
             "folds_or_combinations": folds_or_combinations,
             "threshold": threshold,
             "strategy_name": strategy_name,
+            "symbol_override": symbol_override.upper() if symbol_override else None,
         },
     )
 
@@ -1767,6 +1907,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=("pwf", "mc", "cpcv", "purged_walk_forward", "parametric_monte_carlo"),
     )
     parser.add_argument("--strategy")
+    parser.add_argument("--symbol")
     args = parser.parse_args(argv)
     try:
         playback = _load_config(args.config)
@@ -1774,7 +1915,12 @@ def main(argv: list[str] | None = None) -> int:
             "pwf": "purged_walk_forward",
             "mc": "parametric_monte_carlo",
         }.get(args.method, args.method)
-        _run_playback(playback, method_override=method, strategy_override=args.strategy)
+        _run_playback(
+            playback,
+            method_override=method,
+            strategy_override=args.strategy,
+            symbol_override=args.symbol,
+        )
     except Exception as error:
         parser.exit(1, f"playback failed: {error}\n")
     return 0

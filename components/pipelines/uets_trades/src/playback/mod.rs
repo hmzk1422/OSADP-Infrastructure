@@ -244,9 +244,9 @@ mod tests {
     use crate::types::{OrderSide, OrderStatus, OrderType};
     use chrono::TimeZone;
 
-    fn marks(price: f64) -> BTreeMap<String, f64> {
+    fn marks(symbol: &str, price: f64) -> BTreeMap<String, f64> {
         let mut m = BTreeMap::new();
-        m.insert("BTCUSDT".to_string(), price);
+        m.insert(symbol.to_string(), price);
         m
     }
 
@@ -285,13 +285,13 @@ mod tests {
         let barrier = TripleBarrier::long(100.0, base, 5.0, 5.0, 300);
         let ctx =
             ActionContext::new("ofmr@btcusdt", "btcusdt", "BTCUSDT", 1.0).with_barrier(barrier);
-        backend.on_market_update(&marks(100.0), base);
+        backend.on_market_update(&marks("BTCUSDT", 100.0), base);
         backend.long(&ctx, OrderType::Market, None).unwrap();
         assert_eq!(backend.position_qty("ofmr@btcusdt", "BTCUSDT"), Some(1.0));
 
         // Mark crosses the take-profit barrier.
         let later = base + chrono::Duration::seconds(5);
-        backend.on_market_update(&marks(100.6), later);
+        backend.on_market_update(&marks("BTCUSDT", 100.6), later);
 
         assert_eq!(
             backend.position_qty("ofmr@btcusdt", "BTCUSDT"),
@@ -325,12 +325,12 @@ mod tests {
         let barrier = TripleBarrier::long(100.0, base, 5.0, 5.0, 10);
         let ctx =
             ActionContext::new("ofmr@btcusdt", "btcusdt", "BTCUSDT", 1.0).with_barrier(barrier);
-        backend.on_market_update(&marks(100.0), base);
+        backend.on_market_update(&marks("BTCUSDT", 100.0), base);
         backend.long(&ctx, OrderType::Market, None).unwrap();
 
         // 11 seconds later, price unchanged: vertical barrier fires.
         let late = base + chrono::Duration::seconds(11);
-        backend.on_market_update(&marks(100.0), late);
+        backend.on_market_update(&marks("BTCUSDT", 100.0), late);
         assert_eq!(backend.position_qty("ofmr@btcusdt", "BTCUSDT"), None);
         let orders = backend.orders();
         let exit = orders
@@ -346,7 +346,7 @@ mod tests {
         let start = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
         let events = [0, 1, 2].map(|second| MarketEvent {
             timestamp: start + chrono::Duration::seconds(second),
-            marks: marks(100.0 + second as f64),
+            marks: marks("BTCUSDT", 100.0 + second as f64),
         });
         let mut backend = PlaybackBackend::new(100.0);
         let mut seen = Vec::new();

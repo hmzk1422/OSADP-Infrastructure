@@ -1,3 +1,4 @@
+# Strategy bundle marker: OFMR; feature entry: feature.rs; decision entry: strategy.rs.
 # When true, use uetsc/strategy/ofmr/trade.yaml for strategy values.
 # When false, use this file's model/feature/trade values.
 preset: true

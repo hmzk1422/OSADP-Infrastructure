@@ -5,6 +5,7 @@
 //! `strategy` runs second: hand-rolled LightGBM txt inference over those 15
 //! columns, mapping P(WIN) >= threshold to `EnterLong` (long-only gated).
 
+pub mod feature;
 pub mod features;
 mod internal;
 pub mod strategy;

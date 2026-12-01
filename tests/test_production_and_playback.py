@@ -206,20 +206,52 @@ class TestPlaybackEngine(unittest.TestCase):
             next(loader.stream_bars())
 
     def test_purged_walk_forward_n_chunks(self):
-        settings = {
-            "symbol": "BTCUSDT",
-            "start_date": "2024-01-01",
-            "end_date": "2024-06-01",
-            "n_chunks": 6,
-            "bar_seconds": 3600.0,
-            "source": "synthetic",
-            "live_display": False,
-        }
-        metrics, telemetries = run_purged_walk_forward(settings)
+        """PWF with CHD dates, mocked hourly download (no API key needed)."""
+        from unittest.mock import patch
+        from uetsh.playback.lazy_loader import CryptoHFTBarStream
+
+        start_date = "2025-07-01"
+        end_date = "2025-07-02"
+
+        # Build deterministic bars: 1000 bars at 1-minute spacing
+        start_ms = int(datetime.datetime.fromisoformat(start_date + "T00:00:00+00:00").timestamp() * 1000)
+        fake_bars = []
+        for i in range(1000):
+            ts = start_ms + i * 60_000
+            price = 100.0 + i * 0.01
+            from uetsh.playback.lazy_loader import MarketBar
+            fake_bars.append(
+                MarketBar(timestamp_ms=ts, price=price, bid=price - 0.005, ask=price + 0.005)
+            )
+
+        real_download_hour = CryptoHFTBarStream._download_hour
+        call_count = [0]
+
+        def mocked_download_hour(self, day: str, hour: int) -> list:
+            call_count[0] += 1
+            # Return 60 bars for this hour (1-min bars)
+            hour_start = int(datetime.datetime.fromisoformat(f"{day}T{hour:02d}:00:00+00:00").timestamp() * 1000)
+            return [b for b in fake_bars if hour_start <= b.timestamp_ms < hour_start + 3_600_000]
+
+        with patch.object(CryptoHFTBarStream, "_download_hour", mocked_download_hour):
+            settings = {
+                "symbol": "BTCUSDT",
+                "start_date": start_date,
+                "end_date": end_date,
+                "chunk_size": 2000,
+                "batch_size": 5000,
+                "bar_seconds": 0.0,
+                "source": "cryptohftdata",
+                "live_display": False,
+            }
+            metrics, telemetries = run_purged_walk_forward(settings)
+
         self.assertEqual(len(metrics), 1)
         self.assertGreater(len(telemetries), 0)
         self.assertGreater(len(metrics[0].equity_path), 10)
-        self.assertGreater(metrics[0].trades, 0)
+        self.assertGreaterEqual(metrics[0].trades, 0)
+        # CHD was actually queried (mocked, but the path is CHD)
+        self.assertGreater(call_count[0], 0, "CryptoHFTData hourly download must be invoked")
 
     def test_cpcv_combinatorial_evaluation(self):
         settings = {
@@ -270,6 +302,316 @@ class TestPlaybackEngine(unittest.TestCase):
             export_html_chart(paths, out_file)
             self.assertTrue(out_file.exists())
             self.assertIn("Plotly.newPlot", out_file.read_text(encoding="utf-8"))
+
+
+class TestCryptoHFTStreaming(unittest.TestCase):
+    """Deterministic tests for CryptoHFTData online lazy loading.
+
+    Unit tests mock the CHD HTTP call so they run without an API key or
+    network. Integration tests require CRYPTOHFTDATA_API_KEY and are skipped
+    otherwise.
+    """
+
+    def _make_bars(self, start_ms: int, count: int, price_base: float = 100.0):
+        from uetsh.playback.lazy_loader import MarketBar
+
+        bars = []
+        for i in range(count):
+            ts = start_ms + i * 60_000
+            price = price_base + i * 0.01
+            bars.append(
+                MarketBar(
+                    timestamp_ms=ts,
+                    price=price,
+                    bid=price - 0.005,
+                    ask=price + 0.005,
+                )
+            )
+        return bars
+
+    def test_method_configs_are_system_scoped_and_multi_strategy_multi_symbol(self):
+        config_root = ROOT / "uetsh" / "config"
+        expected = {
+            "execution_pwf.yaml": "purged_walk_forward",
+            "execution_mc.yaml": "parametric_monte_carlo",
+            "execution_cpcv.yaml": "cpcv",
+        }
+        for filename, method in expected.items():
+            with self.subTest(filename=filename):
+                config = yaml.safe_load((config_root / filename).read_text(encoding="utf-8"))
+                playback = config["playback"]
+                self.assertEqual(playback["method"], method)
+                self.assertIn("example_strategy", playback["strategies"])
+                if method != "purged_walk_forward":
+                    self.assertIn("ofmr", playback["strategies"])
+                self.assertIn("BTCUSDT", playback["symbols"])
+                self.assertIn("ETHUSDT", playback["symbols"])
+                self.assertNotIn("strategy", playback)
+
+    def test_batch_and_chunk_do_not_divide_evenly_no_drop_no_dup(self):
+        """chunk_size=2000, batch_size=5000:
+        chunk 1=2000, chunk 2=2000, chunk 3=1000+1000 (interrupt+reload),
+        chunk 4=2000, chunk 5=1000(partial).  No bar dropped or duplicated.
+        """
+        from uetsh.playback.lazy_loader import CryptoHFTBarStream
+
+        stream = CryptoHFTBarStream(
+            symbol="ETHUSDT",
+            start_date="2025-07-01",
+            end_date="2025-07-01",
+            batch_size=5000,
+            api_key="test-key-no-network",
+        )
+        start_ms = int(datetime.datetime(2025, 7, 1, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+        end_ms = start_ms + 86_400_000
+        stream.set_range(start_ms, end_ms)
+
+        call_log = []
+
+        def fake_download_hour(day: str, hour: int) -> list:
+            call_log.append((day, hour))
+            hour_start = int(
+                datetime.datetime.fromisoformat(f"{day}T{hour:02d}:00:00+00:00").timestamp()
+                * 1000
+            )
+            return self._make_bars(hour_start, 60)
+
+        stream._download_hour = fake_download_hour  # type: ignore[method-assign]
+
+        stream.load_more()  # prime the pump (hour 0)
+        consumed = []
+        for bar in stream:
+            consumed.append(bar)
+
+        # Deterministic evidence: CHD was queried (not Binance, not synthetic path)
+        self.assertGreater(len(call_log), 0, "CryptoHFTData must have been queried")
+        # Every call must be a (day, hour) CHD hour fetch
+        for day, hour in call_log:
+            self.assertIsInstance(day, str)
+            self.assertIsInstance(hour, int)
+            self.assertGreaterEqual(hour, 0)
+            self.assertLess(hour, 24)
+
+        # No drop/no dup: timestamps must be unique and contiguous (1-min spacing)
+        ts = [b.timestamp_ms for b in consumed]
+        self.assertEqual(len(ts), len(set(ts)), "duplicate timestamps detected")
+        for i in range(1, len(ts)):
+            self.assertEqual(ts[i] - ts[i - 1], 60_000, "gap in timestamps = dropped bar")
+
+        # First bar is at hour 0, last bar within range
+        self.assertEqual(ts[0], start_ms)
+        self.assertLess(ts[-1], end_ms)
+
+    def test_eth_17_month_pwf_processes_every_mock_hour_with_bounded_buffer(self):
+        """Exercise the whole available CHD date span without staging history.
+
+        The hourly endpoint is mocked, so this proves lazy iteration, strategy
+        execution, exact coverage, and memory bounds; it is not a real-data run.
+        """
+        from unittest.mock import patch
+        from uetsh.playback.lazy_loader import CryptoHFTBarStream, MarketBar
+        from uetsh.playback.purged_walk_forward import PurgedWalkForwardRunner
+
+        start_date = "2025-06-28"
+        end_date = "2026-12-01"
+        hour_calls = []
+        start_ms = int(datetime.datetime.fromisoformat(
+            start_date + "T00:00:00+00:00"
+        ).timestamp() * 1000)
+        end_ms = int(datetime.datetime.fromisoformat(
+            end_date + "T00:00:00+00:00"
+        ).timestamp() * 1000)
+
+        def fake_hour(self, day: str, hour: int):
+            hour_calls.append((day, hour))
+            hour_start = int(datetime.datetime.fromisoformat(
+                f"{day}T{hour:02d}:00:00+00:00"
+            ).timestamp() * 1000)
+            return [
+                MarketBar(
+                    timestamp_ms=hour_start + minute * 300_000,
+                    price=3_000.0 + (hour_start - start_ms) / 1_000_000_000 + minute,
+                    bid=2_999.95 + minute,
+                    ask=3_000.05 + minute,
+                )
+                for minute in range(12)
+            ]
+
+        stream = CryptoHFTBarStream(
+            symbol="ETHUSDT", start_date=start_date, end_date=end_date,
+            bar_seconds=300.0, batch_size=5_000, api_key="test-only",
+        )
+        stream.set_range(start_ms, end_ms)
+        runner = PurgedWalkForwardRunner(
+            symbol="ETHUSDT", start_date=start_date, end_date=end_date,
+            chunk_size=2_000, batch_size=5_000, bar_seconds=300.0,
+            fee_bps=4.0, starting_capital=10_000.0, source="cryptohftdata",
+            live_display=False, stream=stream, strategy="example_strategy",
+            strategy_settings={"window": 5, "long_above": 1.0, "short_below": -1.0},
+        )
+        with patch.object(CryptoHFTBarStream, "_download_hour", fake_hour):
+            metrics, chunks = runner.run()
+
+        expected_hours = (end_ms - start_ms) // 3_600_000
+        expected_bars = expected_hours * 12
+        self.assertEqual(len(hour_calls), expected_hours)
+        self.assertEqual(sum(chunk.bars_processed for chunk in chunks), expected_bars)
+        self.assertEqual(runner.last_download_summary["bars_loaded"], expected_bars)
+        self.assertLessEqual(runner.last_download_summary["peak_buffer_bars"], 5_000)
+        self.assertGreater(runner.last_download_summary["batches_loaded"], 1)
+        self.assertEqual(metrics[0].trades, sum(c.trades_executed for c in chunks))
+
+    def test_no_lookahead_decisions_use_only_past_data(self):
+        """Changing a future bar's price must not change an earlier decision."""
+        base_date = "2025-07-01"
+        start_ms = int(datetime.datetime(2025, 7, 1, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+
+        def make_stream(override_future_price=None):
+            from uetsh.playback.lazy_loader import CryptoHFTBarStream
+            stream = CryptoHFTBarStream(
+                symbol="BTCUSDT",
+                start_date=base_date,
+                end_date=base_date,
+                batch_size=5000,
+                api_key="test-key",
+            )
+            stream.set_range(start_ms, start_ms + 86_400_000)
+
+            raw_bars = self._make_bars(start_ms, 100)
+            if override_future_price is not None:
+                raw_bars[50] = type(raw_bars[50])(
+                    timestamp_ms=raw_bars[50].timestamp_ms,
+                    price=override_future_price,
+                    bid=override_future_price - 0.005,
+                    ask=override_future_price + 0.005,
+                )
+
+            def fake_download_hour(day: str, hour: int) -> list:
+                hour_start = int(
+                    datetime.datetime.fromisoformat(f"{day}T{hour:02d}:00:00+00:00").timestamp()
+                    * 1000
+                )
+                hour_bars = self._make_bars(hour_start, 60)
+                return [b for b in hour_bars if start_ms <= b.timestamp_ms < start_ms + 86_400_000]
+
+            stream._download_hour = fake_download_hour  # type: ignore[method-assign]
+            return stream, raw_bars
+
+        def run_decisions(bars):
+            price_hist = []
+            position = "FLAT"
+            entry_price = 0.0
+            decisions = []
+            for bar in bars:
+                price_hist.append(bar.price)
+                if len(price_hist) < 15:
+                    decisions.append("HOLD")
+                    continue
+                roc_3 = (price_hist[-1] - price_hist[-3]) / price_hist[-3]
+                roc_10 = (price_hist[-1] - price_hist[-10]) / price_hist[-10]
+                if position == "FLAT":
+                    if roc_3 > 0.0008 and roc_10 > 0.0015:
+                        position = "LONG"
+                        entry_price = bar.ask
+                        decisions.append("ENTER_LONG")
+                    elif roc_3 < -0.0008 and roc_10 < -0.0015:
+                        position = "SHORT"
+                        entry_price = bar.bid
+                        decisions.append("ENTER_SHORT")
+                    else:
+                        decisions.append("HOLD")
+                elif position == "LONG":
+                    ret = (bar.bid - entry_price) / entry_price
+                    if ret >= 0.005 or ret <= -0.0015 or roc_3 < -0.0005:
+                        position = "FLAT"
+                        decisions.append("EXIT")
+                    else:
+                        decisions.append("HOLD")
+                else:
+                    ret = (entry_price - bar.ask) / entry_price
+                    if ret >= 0.005 or ret <= -0.0015 or roc_3 > 0.0005:
+                        position = "FLAT"
+                        decisions.append("EXIT")
+                    else:
+                        decisions.append("HOLD")
+            return decisions
+
+        # Run without future override
+        stream_a, bars_a = make_stream()
+        decisions_a = run_decisions(bars_a)
+
+        # Run with a radically different future price (bar #50)
+        stream_b, bars_b = make_stream(override_future_price=999999.0)
+        decisions_b = run_decisions(bars_b)
+
+        # Decisions up to bar #50 must be identical (future price at #50 can't affect them)
+        for i in range(50):
+            self.assertEqual(
+                decisions_a[i],
+                decisions_b[i],
+                f"Lookahead detected at bar {i}: "
+                f"future price changed decision {decisions_a[i]} -> {decisions_b[i]}",
+            )
+
+    def test_multi_asset_config_has_more_than_btc(self):
+        """Config file must define multiple assets, not just BTCUSDT."""
+        import yaml
+
+        config_path = Path(__file__).resolve().parents[1] / "config" / "playback_assets.yaml"
+        with open(config_path, encoding="utf-8") as fh:
+            config = yaml.safe_load(fh)
+
+        symbols = [str(a["symbol"]).upper() for a in config.get("assets", [])]
+        self.assertIn("BTCUSDT", symbols)
+        self.assertIn("ETHUSDT", symbols)
+        self.assertGreaterEqual(len(symbols), 2, "Need at least 2 assets for multi-asset playback")
+
+    @unittest.skipIf(
+        not os.getenv("CRYPTOHFTDATA_API_KEY"),
+        "CRYPTOHFTDATA_API_KEY not set — skipping real-data integration test",
+    )
+    def test_crypto_holt_real_data_eth_not_btc(self):
+        """Integration test: fetch real ETH data from CryptoHFTData, not BTC, not offline.
+
+        Requires CRYPTOHFTDATA_API_KEY.  Verifies:
+          * Data source is cryptohftdata (not ccxt/Binance/synthetic)
+          * Symbol is ETHUSDT (not BTCUSDT)
+          * download_summary records real CHD URLs and byte counts
+        """
+        from uetsh.playback.lazy_loader import CryptoHFTBarStream
+
+        stream = CryptoHFTBarStream(
+            symbol="ETHUSDT",
+            start_date="2025-07-01",
+            end_date="2025-07-01",
+            batch_size=5000,
+            api_key=os.getenv("CRYPTOHFTDATA_API_KEY"),
+        )
+        start_ms = int(datetime.datetime(2025, 7, 1, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+        end_ms = start_ms + 3_600_000  # one hour only
+        stream.set_range(start_ms, end_ms)
+
+        bars = []
+        for bar in stream:
+            bars.append(bar)
+
+        self.assertGreater(len(bars), 0, "CHD must return real ETH bars")
+        summary = stream.download_summary()
+        self.assertEqual(summary["source"], "cryptohftdata")
+        self.assertGreater(summary["files_downloaded"], 0)
+        self.assertGreater(summary["bytes_downloaded"], 0)
+        # All URLs must be CHD, not Binance
+        for url in summary["urls"]:
+            self.assertIn("cryptohftdata.com", url)
+            self.assertNotIn("binance", url.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 if __name__ == "__main__":

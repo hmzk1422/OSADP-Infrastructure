@@ -15,6 +15,8 @@ playback:
   max_abs_correlation: 0.5
   max_paths: 100000
   method: cpcv
+  strategies: [example_strategy, ofmr]
+  symbols: [BTCUSDT, ETHUSDT]
   n_bootstrap: 500
   n_splits: 6
   n_test_splits: 2
@@ -22,10 +24,6 @@ playback:
   purge_bars: 10
   source: cryptol2_offline
   starting_capital: 10000.0
-  strategy:
-    entry_threshold: 0.002
-    lookback_bars: 50
-    type: momentum
   synthetic:
     bar_seconds: 1.0
     generator: synth2

@@ -279,6 +279,170 @@ class PlaybackRunnerTests(unittest.TestCase):
         )
         np.testing.assert_array_equal(positions[:, 0], np.array([0.0, 0.0, 1.0, 1.0]))
 
+    def test_uetsc_research_and_uetsh_example_bundle_have_row_level_parity(self) -> None:
+        import csv
+        import os
+
+        from uetsc.strategy.example_strategy.feature import ExampleFeatures
+        from uetsc.strategy.example_strategy.strategy import ExampleStrategy
+
+        bundle = yaml.safe_load(
+            (ROOT / "uetsc" / "strategy" / "example_strategy" / "trade.yaml")
+            .read_text(encoding="utf-8")
+        )
+        features = ExampleFeatures(window=int(bundle["feature"]["window"]))
+        strategy = ExampleStrategy(
+            long_above=float(bundle["rules"]["long_above"]),
+            short_below=float(bundle["rules"]["short_below"]),
+        )
+        prices = [100.0, 100.0, 104.0, 99.0, 98.0, 105.0, 103.0]
+        expected = []
+        position = 0
+        for index, price in enumerate(prices):
+            computed = features.compute_features({"price": price})
+            decision, position = strategy.strategy(computed, position)
+            expected.append((index, computed["dz"], decision, position))
+
+        with tempfile.TemporaryDirectory(prefix="uets-example-parity-") as temp:
+            directory = Path(temp)
+            input_path = directory / "prices.csv"
+            rust_output = directory / "playback.csv"
+            input_path.write_text(
+                "timestamp_ms,price\n" + "".join(
+                    f"{index},{price}\n" for index, price in enumerate(prices)
+                ),
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env.update({
+                "PARITY_DATA_PATH": str(input_path),
+                "PARITY_RUST_OUT": str(rust_output),
+                "PARITY_SYMBOL": "ETHUSDT",
+            })
+            result = subprocess.run(
+                [
+                    "cargo", "run", "--quiet", "--manifest-path",
+                    str(ROOT / "uetsh" / "Cargo.toml"), "--bin",
+                    "example_strategy_parity",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                result.returncode, 0,
+                msg=f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+            )
+            with rust_output.open(newline="", encoding="utf-8") as output:
+                rust_rows = list(csv.DictReader(output))
+            self.assertEqual(len(rust_rows), len(expected))
+            for rust_row, expected_row in zip(rust_rows, expected):
+                index, dz, decision, position = expected_row
+                self.assertEqual(int(rust_row["timestamp_ms"]), index)
+                self.assertAlmostEqual(float(rust_row["dz"]), dz, places=10)
+                self.assertEqual(int(rust_row["decision"]), decision)
+                self.assertEqual(int(rust_row["position"]), position)
+
+    def test_online_pwf_cli_route_reports_eth_bars_and_lazy_download_counts(self) -> None:
+        import importlib
+        from datetime import datetime, timezone
+        from uetsh.playback.lazy_loader import CryptoHFTBarStream, MarketBar
+
+        runner_module = importlib.import_module("uetsh.playback.runner")
+        start_date = "2025-07-01"
+        start_ms = int(datetime(2025, 7, 1, tzinfo=timezone.utc).timestamp() * 1000)
+
+        def fake_hour(self, day: str, hour: int):
+            hour_start = int(datetime.fromisoformat(
+                f"{day}T{hour:02d}:00:00+00:00"
+            ).timestamp() * 1000)
+            return [
+                MarketBar(
+                    timestamp_ms=hour_start + i * 300_000,
+                    price=3_000.0 + (i % 12) * 0.5,
+                    bid=2_999.9 + (i % 12) * 0.5,
+                    ask=3_000.1 + (i % 12) * 0.5,
+                )
+                for i in range(12)
+            ]
+
+        playback = {
+            "method": "purged_walk_forward",
+            "source": "cryptohftdata",
+            "bar_seconds": 300.0,
+            "cryptohftdata": {
+                "symbol": "BTCUSDT",
+                "start_date": start_date,
+                "end_date": "2025-07-02",
+                "batch_size": 50,
+                "chunk_size": 100,
+                "live_display": False,
+            },
+        }
+        with tempfile.TemporaryDirectory(prefix="uets-online-report-") as temp:
+            with patch.object(runner_module, "PLAYBACK_DIR", Path(temp)):
+                with patch.object(CryptoHFTBarStream, "_download_hour", fake_hour):
+                    report = runner_module._run_playback(
+                        playback,
+                        strategy_override="example_strategy",
+                        symbol_override="ETHUSDT",
+                    )
+            self.assertIn("Symbol: ETHUSDT", report)
+            self.assertIn("Bars processed: 288", report)
+            summary_files = list(Path(temp).glob("*/summary.json"))
+            self.assertEqual(len(summary_files), 1)
+            summary = json.loads(summary_files[0].read_text(encoding="utf-8"))
+            self.assertEqual(summary["symbol"], "ETHUSDT")
+            self.assertEqual(summary["bars_processed"], 288)
+            self.assertEqual(summary["lazy_download"]["bars_loaded"], 288)
+            self.assertLessEqual(summary["lazy_download"]["peak_buffer_bars"], 50)
+
+    def test_all_three_methods_accept_strategy_and_ticker_overrides(self) -> None:
+        import importlib
+
+        runner_module = importlib.import_module("uetsh.playback.runner")
+        methods = (
+            "purged_walk_forward",
+            "cpcv",
+            "parametric_monte_carlo",
+        )
+        playback = {
+            "source": "synthetic",
+            "bar_seconds": 1.0,
+            "n_splits": 4,
+            "n_test_splits": 2,
+            "n_bootstrap": 4,
+            "max_paths": 4,
+            "synthetic": {
+                "generator": "synth2",
+                "paths": 4,
+                "n_bars": 80,
+                "seed": 84,
+                "symbol": "SYNTH",
+                "bar_seconds": 1.0,
+            },
+        }
+        with tempfile.TemporaryDirectory(prefix="uets-method-matrix-") as temp:
+            with patch.object(runner_module, "PLAYBACK_DIR", Path(temp)):
+                for method in methods:
+                    with self.subTest(method=method):
+                        report = runner_module._run_playback(
+                            playback,
+                            method_override=method,
+                            strategy_override="example_strategy",
+                            symbol_override="ETHUSDT",
+                        )
+                        self.assertIn("Strategy: EXAMPLE_STRATEGY", report)
+                summaries = [
+                    json.loads(path.read_text(encoding="utf-8"))
+                    for path in Path(temp).glob("*/summary.json")
+                ]
+        self.assertEqual(len(summaries), len(methods))
+        self.assertTrue(all(item["symbol_override"] == "ETHUSDT" for item in summaries))
+        self.assertTrue(all(item["strategy"] == "example_strategy" for item in summaries))
+
     def test_report_weights_average_expectancy_by_trade_count(self) -> None:
         report = _report(
             "purged_walk_forward",

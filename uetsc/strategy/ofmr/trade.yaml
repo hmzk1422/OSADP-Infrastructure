@@ -9,7 +9,7 @@ rsi_filter_threshold: 30
 enable_rsi_accel_filter: false
 trade_direction_is_long: true
 confidence_threshold: 0.2
-lockout_seconds: 1000
+lockout_seconds: 0
 max_position_usd: 100
 min_order_size: 0.001
 fee_bps: 0.0

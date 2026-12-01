@@ -23,15 +23,14 @@ pd.set_option("display.width", 220, "display.max_columns", 60, "display.float_fo
 
 # ---- EDIT ME ---------------------------------------------------------------------------------------------
 DATA = DataConfig(
-    train_files=6, gap_files=0, test_files=4, step_files=10, n_folds=72, start=0,
-    # Non-overlapping 10-file folds (6 train + 4 test) tile the full 720-file matched month
-    # exactly (step_files == train_files + test_files).  Keeps each fold ~660k rows so
-    # add_orderflow/add_flow_price_features (which copy & consolidate before decimation)
-    # cannot allocate the ~2.4 GiB array that 30-file folds triggered.
+    train_files=11, gap_files=0, test_files=4, step_files=15, n_folds=48, start=0,
+    # Non-overlapping 15-file folds (11 train + 4 test) tile the full 720-file matched month
+    # exactly (step_files == train_files + test_files). This supplies a larger training window
+    # while retaining distinct test windows and keeping each fold below the old 30-file geometry.
     decimate=5,                      # retain every fifth event after full-resolution feature calculation
     ts_unit="ms",                    # only used if load_L2's ``timestamp`` is numeric
 )
-CHECKPOINT = "regime_forecast_mae_checkpoint_v1.pkl"
+CHECKPOINT = "regime_forecast_mae_checkpoint_v2.pkl"
 REPORT_TXT = os.path.join(os.path.dirname(__file__), "regime_report.txt")
 COMMON = dict(
     strategy="forecast_mae", window=32, horizons=(1, 2, 3, 4, 5),
