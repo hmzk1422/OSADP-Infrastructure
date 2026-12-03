@@ -15,6 +15,7 @@ struct ExampleRecoveryState {
 pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
     use crate::core::strategy::{Decision, MarketState, Position};
     use crate::strategy::ComputeFeatures;
+    use crate::strategy::StateBuilder;
     use crate::strategy::warmup::HistorySeedGate;
     use crate::worker::barriers::ActiveBarriers;
     use crate::worker::executor::{ExecutionLimits, OrderExecutor};
@@ -75,7 +76,7 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
     };
     let mut history_seed_gate = HistorySeedGate::default();
 
-    crate::worker::socket::serve(socket_path, |event| match event {
+    crate::worker::socket::serve(socket_path, |event: WorkerEvent<'_>| match event {
         WorkerEvent::Heartbeat => Ok(()),
         WorkerEvent::Frame(payload) => {
             let row = decode_feature_row(payload)?;

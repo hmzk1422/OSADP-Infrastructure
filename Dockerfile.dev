@@ -58,7 +58,7 @@ COPY . .
 # is not a cold 5-minute compile. Failure is tolerated: a cold image that works
 # beats a fast image that does not build.
 RUN cd components/pipelines/event_merger/live && cargo build --release \
-    && cd - && cd uets && cargo build --release --bin dev_test \
+    && cd - && cd uetsh && cargo build --release --bin dev_test \
     || true
 
 # Non-root, but the source tree must stay writable: `cargo` writes target/ and

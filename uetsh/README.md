@@ -67,16 +67,21 @@ created before account recovery was added need an intentional fresh session;
 their records do not contain enough information to safely reconstruct an open
 position. Pressing `q` exits normally, stops the watchdog, and retires the
 current-session marker so a later watchdog launch starts a fresh session; the
-old database files are retained. Five consecutive unexpected exits stop the
-watchdog with an error instead of repeating a crash loop indefinitely. A new
-ordinary `uets run` (without the reuse flag) also creates a fresh session.
+old database files are retained. A new ordinary `uets run` (without the reuse
+flag) also creates a fresh session.
 
-The watchdog prevents duplicate supervisors with a lock, records the child PID,
-and reports nonzero exits including likely OOM kills (and cgroup OOM counters
-when available). It stops after five consecutive failures by default so an
-unrecoverable startup fault does not loop forever; configure
-`UETS_MAX_RESTARTS`, `UETS_RESTART_DELAY_SECONDS`, and `UETS_STABLE_SECONDS`
-to tune that policy.
+The watchdog prevents duplicate supervisors with a lock, records the runner PID,
+and isolates each run in its own process group. If the runner crashes, the
+watchdog stops any surviving worker/feed children before relaunching, avoiding
+stale processes holding RocksDB locks or continuing an old feed. It reports
+nonzero exits including likely OOM kills (and cgroup OOM counters when
+available). By default it keeps retrying indefinitely, doubling the delay up
+to 300 seconds, and resets the delay after a stable run. Set
+`UETS_MAX_RESTARTS` to a positive integer to opt into a finite retry limit;
+`UETS_RESTART_DELAY_SECONDS`, `UETS_MAX_RESTART_DELAY_SECONDS`, and
+`UETS_STABLE_SECONDS` control backoff and reset behavior. systemd is configured
+without a start-rate limit so it can relaunch the watchdog if the watchdog
+process itself is killed.
 
 For telemetry backup, set `AWS_ARCHIVE_URI`, `AWS_REGION`, and
 `UETS_LIVE_DB`, then run `./cloud.sh [SESSION_ID]`. The binary creates a
@@ -133,8 +138,8 @@ use on the VPS. It does not remove UETS runtime processes: the live dashboard
 still starts feed and strategy workers, so measure RSS under the intended
 workload before assuming a 1 GB host is sufficient.
 
-Each `run` also records a one-second telemetry snapshot in its own RocksDB at
-`market_data/live_db/telemetry/<run-id>/`. A snapshot contains total RSS and
+Each `run` also records one-second telemetry snapshots in the day's RocksDB at
+`market_data/live_db/YYYY-MM-DD/telemetry/`. A snapshot contains total RSS and
 CPU across running strategy worker processes (feed-process overhead is not
 included), per-connection readings, and cumulative
 strategy-compute latency sum, observation count, arithmetic mean, p95, and p99
@@ -161,9 +166,40 @@ The portfolio equity curve retains the latest 3,001 samples per worker. Lifetime
 Sortino and maximum drawdown are maintained as running statistics, so frequent
 market marks do not grow per-worker memory without bound.
 
-Trade and portfolio records remain in their existing
-stores; workers use run-prefixed per-instance session IDs so their RocksDB
-writers do not contend for the same database lock.
+Live records are partitioned by UTC day under `market_data/live_db/`:
+`YYYY-MM-DD/telemetry/`, `YYYY-MM-DD/portfolio/<strategy@asset>/`,
+`YYYY-MM-DD/trades/<strategy@asset>/`, and
+`YYYY-MM-DD/trades/aggregate/`. Portfolio recovery state carries forward at
+midnight; executions remain in the day they occurred. Playback outputs and
+caches are stored separately under `market_data/playback/`. Run
+`dev_test db seal-days` to aggregate completed-day executions and seal closed
+days before `cloud.sh` checkpoints and archives them.
+
+Use `dev_test db days` to print the daily directory tree and identify each
+RocksDB store. JSONL files produced by `dev_test record` or `dev_test diag` are
+raw market-data capture artifacts under `market_data/live_capture/`; they are
+not the trading database or the source of portfolio/trade history. They remain
+outside `live_db`, as do playback outputs. `cloud.sh` checkpoints the complete
+sealed day directory, including its telemetry, portfolio, per-instance trades,
+and aggregate RocksDBs.
+
+To migrate a legacy session-oriented database, first stop every process that
+can write to it. Run the preflight, then apply the migration:
+
+```powershell
+cargo run -p uets --bin dev_test -- db migrate-layout --dry-run
+cargo run -p uets --bin dev_test -- db migrate-layout
+```
+
+The migration rejects locked stores, ambiguous recovery state, sealed-day
+writes, and artifact collisions. It preserves legacy RocksDB stores in a
+sibling `live_db_legacy_backup_*` directory and reports its path. Before
+restarting workers, verify the migrated trades, portfolio snapshots,
+telemetry, recovery state, and daily trade aggregates against that backup:
+
+```powershell
+cargo run -p uets --bin dev_test -- db verify-migration <BACKUP_DIR>
+```
 # Live order modes
 
 The OFMR socket worker supports three execution modes in
@@ -210,7 +246,7 @@ CPCV and Monte Carlo use their own YAML files and accept strategy/ticker
 overrides; their strategy and symbol lists are system defaults, not fixed
 OFMR/BTC settings. Local CryptoL2 Parquet is projected and aggregated before
 materialization. Results and equity paths are written under
-`market_data/live_db/playback/`. This research evaluator records backtest
+`market_data/playback/`. This research evaluator records backtest
 metrics; it does not route historical fills through the live exchange worker.
 
 Run `cargo test --manifest-path uetsh\Cargo.toml --lib -j1`,

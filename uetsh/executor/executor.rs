@@ -18,15 +18,22 @@ use uets::strategy::{self, ComputeFeatures, LiveStrategy, StateBuilder};
 use uets_db::partition::{self, DbKind};
 use uets_db::{QueryFilter, UetsDb};
 
-/// Default capture directory, `market_data/live_db` at the repo root.
+/// Default RocksDB root, `market_data/live_db` at the repo root.
 ///
 /// Resolved from the manifest directory rather than the process CWD, because
-/// this binary is normally run through `cargo run` from anywhere and a capture
-/// landing in a random CWD is worse than one landing in a predictable place.
+/// this binary is normally run through `cargo run` from anywhere.
 fn default_live_db_dir() -> String {
     uets::runtime_paths::workspace_root()
         .join("market_data")
         .join("live_db")
+        .display()
+        .to_string()
+}
+
+fn default_live_capture_dir() -> String {
+    uets::runtime_paths::workspace_root()
+        .join("market_data")
+        .join("live_capture")
         .display()
         .to_string()
 }
@@ -117,17 +124,17 @@ fn print_help() {
          \x20 ticker [SYMBOL]         24h rolling ticker (default: btcusdt)\n\
          \x20 all-tickers             all-symbols mini-ticker stream (!miniTicker@arr)\n\
          \x20 multi [SYMBOLS...]      multiple diff-depth streams on one connection\n\
-         \x20 record SYM1 [SYM2 ...] [DIR] live capture -> one merged CSV per symbol under DIR\n\
+         \x20 record SYM1 [SYM2 ...] [DIR] live capture -> one canonical JSONL per symbol under DIR\n\
          \x20 feed SYMBOL INSTANCE...  capture live data and fan it out over Unix sockets\n\
          \x20 run INSTANCE...         start the VIM monitor and isolated strategy/feed processes\n\
          \x20                         prefix an instance with disabled: to omit its worker\n\
-         \x20                         (default DIR: market_data/live_db)\n\
+         \x20                         (default DIR: market_data/live_capture)\n\
          \x20                         flags: --dir DIR  explicit output dir (removes ambiguity)\n\
          \x20                                --rows N   stop after N rows *per symbol*\n\
          \x20                                --append  keep the existing file\n\
          \x20 monitor [SYMBOL]        live tape + 20-level orderbook monitor;\n\
          \x20                         view with:  python uetsh/display.py [SYMBOL]\n\
-         \x20 diag [SYMBOL] [DIR]      diagnostic CSV: one row per event with\n\
+         \x20 diag [SYMBOL] [DIR]      diagnostic JSONL: one object per event with\n\
          \x20                         update_type=aggTrades|orderbook and the\n\
          \x20                         other stream's columns as NaN\n\
          \x20                         (default DIR: uetsh/out/live)\n\
@@ -138,7 +145,10 @@ fn print_help() {
          \x20                         live flag: --reuse-rocksdb resumes the last run session\n\
          \x20 playback [--config PATH] run offline evaluation from the UETS YAML settings\n\
          \x20 db [SESSION [STRAT@ASSET]]  inspect live_db contents (trades + portfolio + telemetry)\n\
+         \x20 db days                    show daily RocksDB layout\n\
          \x20 db seal-days [TODAY]     mark completed UTC days whose databases are closed as sealed\n\
+         \x20 db migrate-layout        migrate legacy live stores into daily partitions\n\
+         \x20 db verify-migration DIR  compare migrated stores with the preserved legacy backup\n\
          \x20 db checkpoint DAY DIR    checkpoint every database of a sealed UTC day (YYYY-MM-DD)\n\
          \x20 db verify-checkpoint DAY DIR  open and verify a daily checkpoint\n\
          \x20 user-stream             REST listen-key lifecycle (needs API key)\n\
@@ -152,7 +162,7 @@ fn print_help() {
          \x20 dev_test strategy ofmr@btcusdt\n\
          \x20 dev_test feed btcusdt ofmr@btcusdt\n\
          \x20 dev_test run ofmr@btcusdt ofmr@ethusdt\n\
-         \x20 dev_test record btcusdt            # -> market_data/live_db\n\
+         \x20 dev_test record btcusdt            # -> market_data/live_capture\n\
          \n\
          All streams run until interrupted (Ctrl+C)."
     );
@@ -249,43 +259,32 @@ fn run_playback_results_tui(result_dirs: &[PathBuf]) -> Result<(), String> {
         )
         .map_err(|error| format!("parse {}: {error}", summary_path.display()))?;
         summaries.push(summary);
-        let metrics_path = path.join("metrics.csv");
-        for (line_number, line) in std::fs::read_to_string(&metrics_path)
-            .map_err(|error| format!("read {}: {error}", metrics_path.display()))?
-            .lines()
-            .enumerate()
-        {
-            if line_number == 0 || line.trim().is_empty() {
-                continue;
-            }
-            let fields: Vec<_> = line.split(',').collect();
-            if fields.len() >= 5 {
-                metrics.push((
-                    fields[0].parse::<f64>().unwrap_or_default(),
-                    fields[1].parse::<f64>().unwrap_or_default(),
-                    fields[2].parse::<f64>().unwrap_or_default(),
-                    fields[3].parse::<f64>().unwrap_or_default(),
-                    fields[4].parse::<usize>().unwrap_or_default(),
-                ));
-            }
+        let metrics_path = path.join("metrics.json");
+        let metric_rows: Vec<serde_json::Value> = serde_json::from_slice(
+            &std::fs::read(&metrics_path)
+                .map_err(|error| format!("read {}: {error}", metrics_path.display()))?,
+        )
+        .map_err(|error| format!("parse {}: {error}", metrics_path.display()))?;
+        for row in metric_rows {
+            metrics.push((
+                row["cumulative_return"].as_f64().unwrap_or_default(),
+                row["expectancy_per_trade"].as_f64().unwrap_or_default(),
+                row["max_drawdown"].as_f64().unwrap_or_default(),
+                row["sortino"].as_f64().unwrap_or_default(),
+                row["trades"].as_u64().unwrap_or_default() as usize,
+            ));
         }
-        let equity_path = path.join("equity_paths.csv");
-        for (line_number, line) in std::fs::read_to_string(&equity_path)
-            .map_err(|error| format!("read {}: {error}", equity_path.display()))?
-            .lines()
-            .enumerate()
-        {
-            if line_number == 0 || line.trim().is_empty() {
-                continue;
-            }
-            let fields: Vec<_> = line.split(',').collect();
-            if fields.len() != 3 {
-                continue;
-            }
-            if let (Ok(path_index), Ok(step), Ok(value)) = (
-                fields[0].parse::<usize>(),
-                fields[1].parse::<usize>(),
-                fields[2].parse::<f64>(),
+        let equity_path = path.join("equity_paths.json");
+        let equity_rows: Vec<serde_json::Value> = serde_json::from_slice(
+            &std::fs::read(&equity_path)
+                .map_err(|error| format!("read {}: {error}", equity_path.display()))?,
+        )
+        .map_err(|error| format!("parse {}: {error}", equity_path.display()))?;
+        for row in equity_rows {
+            if let (Some(path_index), Some(step), Some(value)) = (
+                row["path"].as_u64().map(|value| value as usize),
+                row["step"].as_u64().map(|value| value as usize),
+                row["equity_multiple"].as_f64(),
             ) {
                 paths
                     .entry(path_offset + path_index)
@@ -588,7 +587,14 @@ fn choose_session_id(
             live_db_root.display()
         )
     })?;
-    let marker = live_db_root.join("current_session");
+    let control_dir = live_control_dir(live_db_root);
+    std::fs::create_dir_all(&control_dir).map_err(|error| {
+        format!(
+            "create live control directory {}: {error}",
+            control_dir.display()
+        )
+    })?;
+    let marker = control_dir.join("current_session");
     if reuse_rocksdb {
         match std::fs::read_to_string(&marker) {
             Ok(value) => {
@@ -638,7 +644,7 @@ fn choose_session_id(
 
 #[cfg(any(unix, test))]
 fn retire_session_marker(live_db_root: &std::path::Path, session_id: &str) -> Result<(), String> {
-    let marker = live_db_root.join("current_session");
+    let marker = live_control_dir(live_db_root).join("current_session");
     let current = match std::fs::read_to_string(&marker) {
         Ok(value) => value,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -658,6 +664,23 @@ fn retire_session_marker(live_db_root: &std::path::Path, session_id: &str) -> Re
         })?;
     }
     Ok(())
+}
+
+#[cfg(any(unix, test))]
+fn live_control_dir(live_db_root: &std::path::Path) -> PathBuf {
+    let root_name = live_db_root
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("live_db");
+    let control_name = if root_name == "live_db" {
+        "live_control".to_string()
+    } else {
+        format!("{root_name}_control")
+    };
+    live_db_root
+        .parent()
+        .unwrap_or(live_db_root)
+        .join(control_name)
 }
 
 #[cfg(unix)]
@@ -691,21 +714,6 @@ fn run_live_system(requested: &[String], reuse_rocksdb: bool) -> Result<(), Stri
         .map(PathBuf::from)
         .unwrap_or_else(|_| strategy::live_db::default_live_db_root());
     let session_id = choose_session_id(&live_db_root, reuse_rocksdb)?;
-    // Telemetry is stored in daily UTC partitions and written by its own thread,
-    // so neither the TUI snapshot path nor a midnight database swap blocks.
-    let telemetry = TelemetryWriter::start(&live_db_root, &session_id)?;
-    eprintln!(
-        "[live_db] telemetry session={} store={}",
-        session_id,
-        partition::db_path(
-            &live_db_root,
-            &partition::utc_today(),
-            DbKind::Telemetry,
-            &session_id
-        )
-        .display()
-    );
-
     // Read default tickers from execution.yaml
     let exec_config_path = uets::runtime_paths::execution_config_path();
     let exec_config: serde_yaml::Value = if exec_config_path.is_file() {
@@ -725,7 +733,7 @@ fn run_live_system(requested: &[String], reuse_rocksdb: bool) -> Result<(), Stri
         })
         .unwrap_or_default();
 
-    let control_dir = live_db_root.join("control");
+    let control_dir = live_control_dir(&live_db_root);
     std::fs::create_dir_all(&control_dir)
         .map_err(|error| format!("create live database control directory: {error}"))?;
     let instance_state_file = control_dir.join(format!("{session_id}.instances.yaml"));
@@ -753,12 +761,13 @@ fn run_live_system(requested: &[String], reuse_rocksdb: bool) -> Result<(), Stri
         log_dir,
         live_db_root: live_db_root.clone(),
         session_id: session_id.clone(),
-        telemetry: Some(telemetry),
+        telemetry: None,
         control_dir,
         active_file,
         instance_state_file,
         suppressing_persistence: false,
         last_telemetry_sample: std::time::Instant::now() - std::time::Duration::from_secs(1),
+        initial_enables: Vec::new(),
         instances: std::collections::BTreeMap::new(),
     };
 
@@ -788,7 +797,7 @@ fn run_live_system(requested: &[String], reuse_rocksdb: bool) -> Result<(), Stri
     for instance in &initial_instances {
         dashboard.add(instance.identity.clone())?;
         if instance.enabled {
-            dashboard.enable(&instance.identity)?;
+            dashboard.initial_enables.push(instance.identity.clone());
         }
     }
     dashboard.suppressing_persistence = false;
@@ -809,7 +818,6 @@ fn run_live_system(requested: &[String], reuse_rocksdb: bool) -> Result<(), Stri
     result.map_err(|error| format!("UETS monitor failed: {error}"))
 }
 
-#[cfg(any(unix, test))]
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 struct DashboardInstanceState {
     identity: String,
@@ -1023,6 +1031,7 @@ struct LiveDashboard {
     instance_state_file: PathBuf,
     suppressing_persistence: bool,
     last_telemetry_sample: std::time::Instant,
+    initial_enables: Vec<String>,
     instances: std::collections::BTreeMap<String, ManagedInstance>,
 }
 
@@ -1262,10 +1271,10 @@ impl LiveDashboard {
         instance.healthy_since = None;
         instance.restart_after = None;
         instance.restart_attempts = 0;
-        self.persist_instances()?;
         snapshot.strategy_id = instance.strategy.clone();
         snapshot.asset_id = instance.asset.clone();
         snapshot.statistics.status = Some("disabled".into());
+        self.persist_instances()?;
         publish_instance(&self.gui_socket, &snapshot)
             .map_err(|error| format!("publish disabled status: {error}"))
     }
@@ -1521,6 +1530,34 @@ impl uets_gui::SnapshotSource for LiveDashboard {
         snapshot
     }
 
+    fn startup(&mut self) -> Result<(), String> {
+        let telemetry = TelemetryWriter::start(&self.live_db_root, &self.session_id)?;
+        eprintln!(
+            "[live_db] telemetry session={} store={}",
+            self.session_id,
+            partition::db_path(
+                &self.live_db_root,
+                &partition::utc_today(),
+                DbKind::Telemetry,
+                &self.session_id
+            )
+            .display()
+        );
+        self.telemetry = Some(telemetry);
+
+        let mut errors = Vec::new();
+        for identity in std::mem::take(&mut self.initial_enables) {
+            if let Err(error) = self.enable(&identity) {
+                errors.push(format!("{identity}: {error}"));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+
     fn control(&mut self, command: uets_gui::StrategyCommand) -> Result<(), String> {
         match command {
             uets_gui::StrategyCommand::Add(identity) => self.add(identity),
@@ -1574,7 +1611,7 @@ fn run_live_system(_requested: &[String], _reuse_rocksdb: bool) -> Result<(), St
     Err("the live UETS runner requires Unix-domain sockets; run it on Linux or in Docker".into())
 }
 
-/// Live capture orchestration: websockets -> merge -> the 128-column CSV.
+/// Live capture orchestration: websockets -> merge -> canonical JSONL.
 ///
 /// This mirrors `uets::connectors::binance::websocket::live::run_capture` but fixes two defects
 /// that could not be fixed there (`live.rs` is frozen; only this file may
@@ -1598,7 +1635,7 @@ mod record {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-    use stream_handler::{BookSnapshot, CsvRecorder, MarketEvent, Merger, ReorderBuffer};
+    use stream_handler::{BookSnapshot, JsonlRecorder, MarketEvent, Merger, ReorderBuffer};
     use tungstenite::{Message, connect};
 
     use super::live;
@@ -1648,7 +1685,7 @@ mod record {
     pub(crate) struct Capture {
         pub(crate) merger: Merger,
         pub(crate) reorder: ReorderBuffer,
-        csv: CsvRecorder,
+        jsonl: JsonlRecorder,
         /// A gap was detected; the seed thread re-seeds while this is set.
         pub(crate) reseeds_pending: bool,
         /// False until the first REST snapshot has been applied.
@@ -1673,17 +1710,17 @@ mod record {
     impl Capture {
         /// Open (or append to) the capture file and write the header
         /// immediately, so a capture that never connects still leaves a
-        /// readable CSV.
+        /// readable JSONL.
         pub(crate) fn new(
             path: &std::path::Path,
             append: bool,
             levels: usize,
             lateness_ms: i64,
         ) -> Result<Self, String> {
-            let csv = if append {
-                CsvRecorder::append(path)
+            let jsonl = if append {
+                JsonlRecorder::append(path)
             } else {
-                CsvRecorder::create(path)
+                JsonlRecorder::create(path)
             }
             // One row, one syscall.
             //
@@ -1704,7 +1741,7 @@ mod record {
             let mut capture = Self {
                 merger: Merger::new(levels),
                 reorder: ReorderBuffer::new(lateness_ms, REORDER_CAP),
-                csv,
+                jsonl,
                 reseeds_pending: false,
                 seeded: false,
                 staged: Vec::new(),
@@ -1715,8 +1752,7 @@ mod record {
                 trade_owner: VENUE_NONE,
                 last_owner_trade_ms: now_ms(),
             };
-            capture.csv.write_header().map_err(|e| e.to_string())?;
-            capture.csv.flush().map_err(|e| e.to_string())?;
+            capture.jsonl.flush().map_err(|e| e.to_string())?;
             Ok(capture)
         }
 
@@ -1798,7 +1834,7 @@ mod record {
                 // thread lands a fresh snapshot.
                 self.reseeds_pending = true;
             }
-            self.csv
+            self.jsonl
                 .write_row(&mut self.merger, &row)
                 .map_err(|e| e.to_string())?;
             Ok(1)
@@ -2140,11 +2176,11 @@ mod record {
 
         let mut guard = capture.lock().expect("capture mutex poisoned");
         let trailing = guard.flush_pending()?;
-        guard.csv.flush().map_err(|e| e.to_string())?;
+        guard.jsonl.flush().map_err(|e| e.to_string())?;
         let counters = guard.merger.counters();
         eprintln!(
             "[capture] wrote {} rows ({trailing} trailing)",
-            guard.csv.rows_written()
+            guard.jsonl.rows_written()
         );
         eprintln!(
             "[capture] applied={} diffs={} trades={} gaps={} seeds={} \
@@ -2169,7 +2205,7 @@ mod record {
 
         fn temp(name: &str) -> std::path::PathBuf {
             let mut p = std::env::temp_dir();
-            p.push(format!("uets_record_{name}.csv"));
+            p.push(format!("uets_record_{name}.jsonl"));
             let _ = std::fs::remove_file(&p);
             p
         }
@@ -2221,20 +2257,19 @@ mod record {
 
             let trailing = cap.flush_pending().expect("flush");
             assert_eq!(trailing, 2, "trade + spanning diff become rows");
-            cap.csv.flush().expect("csv flush");
+            cap.jsonl.flush().expect("jsonl flush");
 
             let text = std::fs::read_to_string(&path).expect("read back");
             let rows: Vec<&str> = text.lines().collect();
-            assert_eq!(rows.len(), 3, "header + two rows");
-            let width = rows[0].split(',').count();
-            assert_eq!(width, schema().len(), "header matches schema");
-            for row in &rows {
-                assert_eq!(row.split(',').count(), width, "no column shift");
+            assert_eq!(rows.len(), 2, "one JSON object per surviving event");
+            let values: Vec<serde_json::Value> = rows
+                .iter()
+                .map(|row| serde_json::from_str(row).expect("valid JSONL row"))
+                .collect();
+            for row in &values {
+                assert_eq!(row.as_object().unwrap().len(), schema().len());
             }
-            assert!(
-                rows[1].contains("TRADE") || rows[2].contains("TRADE"),
-                "a TRADE row"
-            );
+            assert!(values.iter().any(|row| row["event_type"] == "TRADE"));
             let _ = std::fs::remove_file(&path);
         }
 
@@ -2497,7 +2532,7 @@ fn parse_record_args(rest: &[String]) -> Result<(Vec<String>, String, Option<u64
             if symbols.len() >= 2 && looks_like_dir(symbols.last().expect("len checked")) {
                 symbols.pop().expect("len checked")
             } else {
-                default_live_db_dir()
+                default_live_capture_dir()
             }
         }
     };
@@ -2513,9 +2548,9 @@ fn looks_like_dir(s: &str) -> bool {
     s.contains('/') || s.contains('\\') || s.contains('.') || std::path::Path::new(s).is_dir()
 }
 
-/// Run `record`: one capture thread per symbol, one CSV per symbol.
+/// Run `record`: one capture thread per symbol, one JSONL file per symbol.
 ///
-/// Each thread owns its websocket pair, seed thread, merger, and CSV writer,
+/// Each thread owns its websocket pair, seed thread, merger, and JSONL writer,
 /// so symbols never block each other -- nineteen quiet books and one frantic
 /// book still write at their own cadences. `--rows N` applies per symbol.
 /// Ctrl+C stops the process; per-row flushing (fix A) means at most one row
@@ -2629,10 +2664,7 @@ mod record_args_tests {
     }
 }
 
-/// `db` inspector: verify live_db contents.
-///
-/// Physical layout: `live_db/trades/<session>/` and
-/// `live_db/portfolio/<session>/` are independent RocksDB instances.
+/// `db` inspector: verify daily live_db contents.
 ///
 /// Usage:
 ///   dev_test db                      — list all sessions and record counts
@@ -2654,37 +2686,57 @@ fn cmd_db(args: &[String]) -> Result<(), String> {
     if args.first().is_some_and(|argument| argument == "seal-days") {
         return cmd_db_seal_days(&args[1..]);
     }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "migrate-layout")
+    {
+        return cmd_db_migrate_layout(&args[1..]);
+    }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "verify-migration")
+    {
+        return cmd_db_verify_migration(&args[1..]);
+    }
 
     let root: PathBuf = std::env::var_os("UETS_LIVE_DB")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(default_live_db_dir()));
 
+    if args.first().is_some_and(|argument| argument == "days") {
+        if args.len() != 1 {
+            return Err("usage: dev_test db days".into());
+        }
+        return print_daily_layout(&root);
+    }
+
     let session = args.first().map(String::as_str).filter(|s| !s.is_empty());
     let instance = args.get(1).map(String::as_str).filter(|s| !s.is_empty());
 
-    if let Some((strategy, asset)) = instance.and_then(|i| i.split_once('@')) {
-        // Specific session + instance.
-        let Some(sid) = session else {
-            return Err("usage: dev_test db <SESSION> <STRATEGY@ASSET>".into());
-        };
-        let filter = QueryFilter::new()
-            .session(sid)
-            .strategy(strategy)
-            .asset(asset);
-        let trades_db = open_latest_db(&root, DbKind::Trades, sid)?;
-        let portfolio_db = open_latest_db(&root, DbKind::Portfolio, sid)?;
-        print_instance(&trades_db, &portfolio_db, sid, &filter)?;
-    } else if let Some(sid) = session {
-        // Whole session: both strategy instances.
-        let filter = QueryFilter::new().session(sid);
-        let trades_db = open_latest_db(&root, DbKind::Trades, sid)?;
-        let portfolio_db = open_latest_db(&root, DbKind::Portfolio, sid)?;
-        print_session(&trades_db, &portfolio_db, sid, &filter)?;
-        print_telemetry(&root, sid)?;
-    } else {
-        // No args: list all sessions from both stage directories.
-        print_all_sessions(&root)?;
-    }
+    let filter = match (session, instance) {
+        (Some(sid), Some(identity)) => {
+            let (strategy, asset) = identity
+                .split_once('@')
+                .ok_or_else(|| format!("invalid strategy instance '{identity}'"))?;
+            QueryFilter::new()
+                .session(sid)
+                .strategy(strategy)
+                .asset(asset)
+        }
+        (Some(sid), None) => QueryFilter::new().session(sid),
+        (None, Some(_)) => {
+            return Err("usage: dev_test db <SESSION> [<STRATEGY@ASSET>]".into());
+        }
+        (None, None) => {
+            print_all_sessions(&root)?;
+            return Ok(());
+        }
+    };
+    let sid = session.expect("session required after argument validation");
+    let trades = query_trades(&root, &filter)?;
+    let portfolios = query_portfolio(&root, &filter)?;
+    print_session(&trades, &portfolios, sid)?;
+    print_telemetry(&root, sid)?;
 
     Ok(())
 }
@@ -2695,42 +2747,277 @@ fn live_db_root_from_env() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(default_live_db_dir()))
 }
 
-/// Every database directory for `kind`/`sid`, oldest first: the legacy
-/// `<root>/<kind>/<sid>` layout (if present) followed by one per UTC day.
-fn db_dirs(root: &std::path::Path, kind: DbKind, sid: &str) -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    let legacy = root.join(kind.dir_name()).join(sid);
-    if legacy.is_dir() {
-        dirs.push(legacy);
+fn daily_layout(root: &std::path::Path) -> Result<Vec<(String, Vec<(DbKind, String)>)>, String> {
+    let mut layout = Vec::new();
+    for day in partition::list_days(root)
+        .map_err(|error| format!("list daily database partitions: {error}"))?
+    {
+        let mut stores: Vec<_> = partition::db_dirs_in_day(root, &day)
+            .map_err(|error| format!("list databases for {day}: {error}"))?
+            .into_iter()
+            .map(|(kind, store, _)| (kind, store))
+            .collect();
+        stores.sort();
+        layout.push((day, stores));
     }
-    if let Ok(days) = partition::list_days(root) {
-        for day in days {
-            let path = partition::db_path(root, &day, kind, sid);
-            if path.is_dir() {
+    Ok(layout)
+}
+
+fn print_daily_layout(root: &std::path::Path) -> Result<(), String> {
+    let days = daily_layout(root)?;
+    if days.is_empty() {
+        println!("no daily partitions found");
+        return Ok(());
+    }
+    for (day, stores) in days {
+        println!("{day}");
+        for kind in [DbKind::Telemetry, DbKind::Portfolio, DbKind::Trades] {
+            let names: Vec<_> = stores
+                .iter()
+                .filter(|(store_kind, _)| *store_kind == kind)
+                .map(|(_, store)| store.as_str())
+                .collect();
+            if names.is_empty() {
+                continue;
+            }
+            if kind == DbKind::Telemetry {
+                println!("  |_ telemetry/ (RocksDB)");
+                continue;
+            }
+            println!("  |_ {}/", kind.dir_name());
+            for name in names {
+                println!("     |_ {name}/ (RocksDB)");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every legacy and daily RocksDB directory for a kind, sorted by path.
+fn db_dirs(root: &std::path::Path, kind: DbKind) -> Result<Vec<PathBuf>, String> {
+    let mut dirs = Vec::new();
+    let legacy_root = root.join(kind.dir_name());
+    match std::fs::read_dir(&legacy_root) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry =
+                    entry.map_err(|error| format!("read {}: {error}", legacy_root.display()))?;
+                if entry
+                    .file_type()
+                    .map_err(|error| format!("inspect {}: {error}", entry.path().display()))?
+                    .is_dir()
+                {
+                    dirs.push(entry.path());
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("list {}: {error}", legacy_root.display())),
+    }
+
+    for day in partition::list_days(root)
+        .map_err(|error| format!("list daily database partitions: {error}"))?
+    {
+        for (found_kind, _, path) in partition::db_dirs_in_day(root, &day)
+            .map_err(|error| format!("list databases for {day}: {error}"))?
+        {
+            if found_kind == kind {
                 dirs.push(path);
             }
         }
     }
-    dirs
+    dirs.sort();
+    dirs.dedup();
+    Ok(dirs)
 }
 
-/// Session ids that have a `kind` database in the legacy layout or any daily partition.
-fn session_ids(root: &std::path::Path, kind: DbKind) -> Vec<String> {
-    let mut sessions = list_session_dirs(root, kind.dir_name());
-    if let Ok(days) = partition::list_days(root) {
-        for day in days {
-            sessions.extend(list_session_dirs(&root.join(&day), kind.dir_name()));
+fn query_trades(
+    root: &std::path::Path,
+    filter: &QueryFilter,
+) -> Result<Vec<uets_db::TradeRecord>, String> {
+    let mut records = Vec::new();
+    for path in db_dirs(root, DbKind::Trades)? {
+        let db = UetsDb::open(&path)
+            .map_err(|error| format!("open trades {}: {error}", path.display()))?;
+        records.extend(
+            db.query_trades(filter)
+                .map_err(|error| format!("read trades {}: {error}", path.display()))?,
+        );
+        db.shutdown()
+            .map_err(|error| format!("close trades {}: {error}", path.display()))?;
+    }
+    records.sort_by_key(|record| record.event_time);
+    Ok(records)
+}
+
+fn query_portfolio(
+    root: &std::path::Path,
+    filter: &QueryFilter,
+) -> Result<Vec<uets_db::PortfolioRecord>, String> {
+    let mut records = Vec::new();
+    for path in db_dirs(root, DbKind::Portfolio)? {
+        let db = UetsDb::open(&path)
+            .map_err(|error| format!("open portfolio {}: {error}", path.display()))?;
+        records.extend(
+            db.query_portfolio(filter)
+                .map_err(|error| format!("read portfolio {}: {error}", path.display()))?,
+        );
+        db.shutdown()
+            .map_err(|error| format!("close portfolio {}: {error}", path.display()))?;
+    }
+    records.sort_by_key(|record| record.timestamp);
+    Ok(records)
+}
+
+fn query_telemetry(
+    root: &std::path::Path,
+    session_id: &str,
+) -> Result<Vec<uets_db::TelemetryRecord>, String> {
+    let mut records = Vec::new();
+    for path in db_dirs(root, DbKind::Telemetry)? {
+        let db = UetsDb::open(&path)
+            .map_err(|error| format!("open telemetry {}: {error}", path.display()))?;
+        records.extend(
+            db.query_telemetry(session_id)
+                .map_err(|error| format!("read telemetry {}: {error}", path.display()))?,
+        );
+        db.shutdown()
+            .map_err(|error| format!("close telemetry {}: {error}", path.display()))?;
+    }
+    records.sort_by_key(|record| record.timestamp_ms);
+    Ok(records)
+}
+
+fn query_all_telemetry(root: &std::path::Path) -> Result<Vec<uets_db::TelemetryRecord>, String> {
+    let mut records = Vec::new();
+    for path in db_dirs(root, DbKind::Telemetry)? {
+        let db = UetsDb::open(&path)
+            .map_err(|error| format!("open telemetry {}: {error}", path.display()))?;
+        records.extend(
+            db.query_all_telemetry()
+                .map_err(|error| format!("read telemetry {}: {error}", path.display()))?,
+        );
+        db.shutdown()
+            .map_err(|error| format!("close telemetry {}: {error}", path.display()))?;
+    }
+    records.sort_by_key(|record| record.timestamp_ms);
+    Ok(records)
+}
+
+fn print_all_sessions(root: &std::path::Path) -> Result<(), String> {
+    let trades = query_trades(root, &QueryFilter::new())?;
+    let portfolios = query_portfolio(root, &QueryFilter::new())?;
+    let telemetry = query_all_telemetry(root)?;
+    let mut sessions: std::collections::BTreeMap<String, (usize, usize, usize)> =
+        std::collections::BTreeMap::new();
+    for record in trades {
+        sessions.entry(record.session_id).or_default().0 += 1;
+    }
+    for record in portfolios {
+        sessions.entry(record.session_id).or_default().1 += 1;
+    }
+    for record in telemetry {
+        sessions.entry(record.session_id).or_default().2 += 1;
+    }
+    if sessions.is_empty() {
+        println!("no sessions found");
+        return Ok(());
+    }
+    println!("sessions:");
+    for (session, (trades, portfolios, telemetry)) in sessions {
+        println!("  {session}  trades={trades} portfolio={portfolios} telemetry={telemetry}");
+    }
+    Ok(())
+}
+
+fn print_telemetry(root: &std::path::Path, session_id: &str) -> Result<(), String> {
+    let samples = query_telemetry(root, session_id)?;
+    if samples.is_empty() {
+        return Ok(());
+    }
+    println!("telemetry: {} samples", samples.len());
+    for sample in samples.iter().rev().take(5).rev() {
+        println!(
+            "  t={} connections={} ram={:.2} MB cpu={:.2}% latency_sum={:.3} ms mean={:.6} ms observations={}",
+            sample.timestamp_ms,
+            sample.connection_count,
+            sample.total_ram_mb,
+            sample.total_cpu_percent,
+            sample.latency_sum_ms,
+            sample.latency_mean_ms.unwrap_or_default(),
+            sample.latency_observations,
+        );
+    }
+    Ok(())
+}
+
+fn print_session(
+    trades: &[uets_db::TradeRecord],
+    portfolios: &[uets_db::PortfolioRecord],
+    session_id: &str,
+) -> Result<(), String> {
+    println!("session: {session_id}");
+    println!(
+        "  trades: {}   portfolio: {}",
+        trades.len(),
+        portfolios.len()
+    );
+    if !trades.is_empty() {
+        println!("  trades:");
+        for trade in trades {
+            let metadata = trade
+                .decision_metadata_json()
+                .map_err(|error| format!("decode trade metadata: {error}"))?;
+            println!(
+                "    t={}  instance={}  decision={:?}  entry={:?}  exit={:?}  qty={:.8}  fees={:.8}  realized={:.8}  day_pnl={}",
+                trade.event_time.timestamp_millis(),
+                trade.instance.composite(),
+                trade.decision,
+                trade.entry_price,
+                trade.exit_price,
+                trade.fill_qty,
+                trade.fees,
+                trade.realized_pnl,
+                metadata
+                    .get("cumulative_pnl_day")
+                    .and_then(serde_json::Value::as_f64)
+                    .map(|value| format!("{value:.8}"))
+                    .unwrap_or_else(|| "n/a".to_string())
+            );
         }
     }
-    sessions
+    if !portfolios.is_empty() {
+        println!("  portfolio:");
+        for portfolio in portfolios {
+            println!(
+                "    t={}  instance={}  cash={:.2}  equity={:.2}  realized={:.2}  unrealized={:.2}  dd={:.4}  ret={:.4}",
+                portfolio.timestamp.timestamp_millis(),
+                portfolio.instance.composite(),
+                portfolio.cash,
+                portfolio.equity,
+                portfolio.realized_pnl,
+                portfolio.unrealized_pnl,
+                portfolio.max_drawdown,
+                portfolio.cumulative_return
+            );
+        }
+    }
+    Ok(())
 }
 
-/// Open the newest database for `kind`/`sid` (latest daily partition).
-fn open_latest_db(root: &std::path::Path, kind: DbKind, sid: &str) -> Result<UetsDb, String> {
-    let path = db_dirs(root, kind, sid)
-        .pop()
-        .ok_or_else(|| format!("no {} database for session {sid}", kind.dir_name()))?;
-    UetsDb::open(&path).map_err(|e| format!("open {}: {e}", path.display()))
+fn require_all_db_kinds(
+    present: &std::collections::BTreeSet<DbKind>,
+    context: &str,
+) -> Result<(), String> {
+    for kind in DbKind::ALL {
+        if !present.contains(&kind) {
+            return Err(format!(
+                "{context} is missing the required {} RocksDB",
+                kind.dir_name()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// True when another process holds the RocksDB `LOCK` of `db_dir` (POSIX
@@ -2767,6 +3054,66 @@ fn rocksdb_dir_locked(_db_dir: &std::path::Path) -> bool {
     true
 }
 
+fn build_daily_trade_aggregate(root: &std::path::Path, day: &str) -> Result<(), String> {
+    let stores = partition::db_dirs_in_day(root, day)
+        .map_err(|error| format!("list stores for {day}: {error}"))?;
+    let mut trades = Vec::new();
+    for (kind, store, path) in stores {
+        if kind != DbKind::Trades || store == "aggregate" {
+            continue;
+        }
+        let db = UetsDb::open(&path)
+            .map_err(|error| format!("open instance trades {}: {error}", path.display()))?;
+        trades.extend(
+            db.query_trades(&QueryFilter::new())
+                .map_err(|error| format!("read instance trades {}: {error}", path.display()))?,
+        );
+        db.shutdown()
+            .map_err(|error| format!("close instance trades {}: {error}", path.display()))?;
+    }
+
+    let aggregate_path = partition::db_path(root, day, DbKind::Trades, "aggregate");
+    let parent = aggregate_path
+        .parent()
+        .ok_or_else(|| format!("invalid aggregate path: {}", aggregate_path.display()))?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("create {}: {error}", parent.display()))?;
+    let aggregate = UetsDb::open(&aggregate_path).map_err(|error| {
+        format!(
+            "open daily aggregate trades {}: {error}",
+            aggregate_path.display()
+        )
+    })?;
+    aggregate
+        .replace_trades(&trades)
+        .map_err(|error| format!("replace aggregate trades for {day}: {error}"))?;
+    aggregate
+        .shutdown()
+        .map_err(|error| format!("close aggregate trades for {day}: {error}"))?;
+    Ok(())
+}
+
+fn aggregate_closed_trade_days(root: &std::path::Path, today: &str) -> Result<(), String> {
+    for day in partition::list_days(root)
+        .map_err(|error| format!("list daily database partitions: {error}"))?
+    {
+        if day.as_str() >= today || partition::is_sealed(root, &day) {
+            continue;
+        }
+        let stores = partition::db_dirs_in_day(root, &day)
+            .map_err(|error| format!("list stores for {day}: {error}"))?;
+        let present: std::collections::BTreeSet<_> =
+            stores.iter().map(|(kind, _, _)| *kind).collect();
+        if DbKind::ALL.iter().any(|kind| !present.contains(kind))
+            || stores.iter().any(|(_, _, path)| rocksdb_dir_locked(path))
+        {
+            continue;
+        }
+        build_daily_trade_aggregate(root, &day)?;
+    }
+    Ok(())
+}
+
 /// `db seal-days [TODAY]`: mark completed UTC days (`day < TODAY`) whose
 /// databases are all closed as sealed. Idempotent; also migrates days written
 /// before sealing existed. `TODAY` defaults to the current UTC date.
@@ -2777,6 +3124,7 @@ fn cmd_db_seal_days(args: &[String]) -> Result<(), String> {
         _ => return Err("usage: dev_test db seal-days [YYYY-MM-DD]".into()),
     };
     let root = live_db_root_from_env();
+    aggregate_closed_trade_days(&root, &today)?;
     let sealed = partition::seal_days(&root, &today, rocksdb_dir_locked)
         .map_err(|error| format!("seal days: {error}"))?;
     for day in &sealed {
@@ -2786,6 +3134,401 @@ fn cmd_db_seal_days(args: &[String]) -> Result<(), String> {
         println!("no days to seal (today={today})");
     }
     Ok(())
+}
+
+/// `db migrate-layout [--dry-run]`: migrate legacy stores and relocate artifacts.
+fn cmd_db_migrate_layout(args: &[String]) -> Result<(), String> {
+    let dry_run = match args {
+        [] => false,
+        [argument] if argument == "--dry-run" => true,
+        _ => return Err("usage: dev_test db migrate-layout [--dry-run]".into()),
+    };
+    let root = live_db_root_from_env();
+    let artifacts = plan_legacy_artifact_moves(&root)?;
+    let instance_hints = legacy_worker_instance_hints(&root)?;
+    if dry_run {
+        let report = uets_db::migration::inspect_legacy_stores_with_hints(&root, &instance_hints)?;
+        println!(
+            "dry run: {} trades, {} portfolio snapshots, {} telemetry samples across {} RocksDB stores; {} daily aggregates",
+            report.trades, report.portfolios, report.telemetry, report.stores, report.aggregates
+        );
+        println!(
+            "validated {} artifact moves; no files changed",
+            artifacts.len()
+        );
+        return Ok(());
+    }
+    let report = uets_db::migration::migrate_legacy_stores_with_hints(&root, &instance_hints)?;
+    execute_artifact_moves(&artifacts, &[root.join("control"), root.join("playback")])?;
+    let control_dir = migration_control_dir(&root);
+    restore_current_session_marker(&control_dir)?;
+
+    println!(
+        "migrated {} trades, {} portfolio snapshots, {} telemetry samples across {} RocksDB stores; rebuilt {} daily aggregates",
+        report.trades, report.portfolios, report.telemetry, report.stores, report.aggregates
+    );
+    if let Some(backup_dir) = report.backup_dir {
+        println!("legacy RocksDB backup: {}", backup_dir.display());
+    }
+    println!("daily layout: {}", root.display());
+    Ok(())
+}
+
+/// `db verify-migration LEGACY_BACKUP`: compare preserved records with daily stores.
+fn cmd_db_verify_migration(args: &[String]) -> Result<(), String> {
+    let [backup] = args else {
+        return Err("usage: dev_test db verify-migration <LEGACY_BACKUP_DIR>".into());
+    };
+    let root = live_db_root_from_env();
+    let hints = legacy_worker_instance_hints(&root)?;
+    let report = uets_db::migration::verify_legacy_backup(&root, &PathBuf::from(backup), &hints)?;
+    println!(
+        "verified {} trades, {} portfolio snapshots, {} telemetry samples across {} backup stores and {} daily aggregates",
+        report.trades, report.portfolios, report.telemetry, report.stores, report.aggregates
+    );
+    Ok(())
+}
+
+#[derive(Debug)]
+struct ArtifactMove {
+    source: PathBuf,
+    destination: PathBuf,
+    duplicate: bool,
+}
+
+fn plan_legacy_artifact_moves(root: &std::path::Path) -> Result<Vec<ArtifactMove>, String> {
+    let parent = root.parent().unwrap_or(root);
+    let mut moves = Vec::new();
+    let control = root.join("control");
+    plan_artifact_tree(&control, &migration_control_dir(root), &mut moves)?;
+
+    let playback = root.join("playback");
+    if playback.exists() && contains_rocksdb(&playback)? {
+        return Err(format!(
+            "legacy playback contains a RocksDB; stop playback and migrate it separately: {}",
+            playback.display()
+        ));
+    }
+    plan_artifact_tree(&playback, &parent.join("playback"), &mut moves)?;
+
+    let capture_dir = parent.join("live_capture");
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(moves),
+        Err(error) => return Err(format!("list {}: {error}", root.display())),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("list {}: {error}", root.display()))?;
+        if entry
+            .file_type()
+            .map_err(|error| format!("inspect {}: {error}", entry.path().display()))?
+            .is_file()
+            && entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("jsonl"))
+        {
+            plan_file_move(
+                &entry.path(),
+                &capture_dir.join(entry.file_name()),
+                &mut moves,
+            )?;
+        }
+    }
+    Ok(moves)
+}
+
+fn plan_artifact_tree(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+    moves: &mut Vec<ArtifactMove>,
+) -> Result<(), String> {
+    if !source.exists() {
+        return Ok(());
+    }
+    let metadata = std::fs::symlink_metadata(source)
+        .map_err(|error| format!("inspect {}: {error}", source.display()))?;
+    if metadata.file_type().is_symlink() {
+        return Err(format!("refusing to migrate symlink {}", source.display()));
+    }
+    if metadata.is_file() {
+        return plan_file_move(source, destination, moves);
+    }
+    if !metadata.is_dir() {
+        return Err(format!("unsupported artifact path {}", source.display()));
+    }
+    if destination.exists() && !destination.is_dir() {
+        return Err(format!(
+            "artifact destination is not a directory: {}",
+            destination.display()
+        ));
+    }
+    for entry in
+        std::fs::read_dir(source).map_err(|error| format!("list {}: {error}", source.display()))?
+    {
+        let entry = entry.map_err(|error| format!("list {}: {error}", source.display()))?;
+        plan_artifact_tree(&entry.path(), &destination.join(entry.file_name()), moves)?;
+    }
+    Ok(())
+}
+
+fn plan_file_move(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+    moves: &mut Vec<ArtifactMove>,
+) -> Result<(), String> {
+    if destination.exists() {
+        let metadata = std::fs::symlink_metadata(destination)
+            .map_err(|error| format!("inspect {}: {error}", destination.display()))?;
+        if !metadata.file_type().is_file() {
+            return Err(format!(
+                "artifact destination is not a regular file: {}",
+                destination.display()
+            ));
+        }
+        let source_bytes = std::fs::read(source)
+            .map_err(|error| format!("read artifact {}: {error}", source.display()))?;
+        let destination_bytes = std::fs::read(destination)
+            .map_err(|error| format!("read artifact {}: {error}", destination.display()))?;
+        if source_bytes != destination_bytes {
+            return Err(format!(
+                "artifact collision; refusing to overwrite {} with {}",
+                destination.display(),
+                source.display()
+            ));
+        }
+        moves.push(ArtifactMove {
+            source: source.to_path_buf(),
+            destination: destination.to_path_buf(),
+            duplicate: true,
+        });
+    } else {
+        moves.push(ArtifactMove {
+            source: source.to_path_buf(),
+            destination: destination.to_path_buf(),
+            duplicate: false,
+        });
+    }
+    Ok(())
+}
+
+fn execute_artifact_moves(moves: &[ArtifactMove], cleanup_roots: &[PathBuf]) -> Result<(), String> {
+    for movement in moves {
+        if movement.duplicate {
+            std::fs::remove_file(&movement.source).map_err(|error| {
+                format!(
+                    "remove duplicate artifact {}: {error}",
+                    movement.source.display()
+                )
+            })?;
+            continue;
+        }
+        let parent = movement.destination.parent().ok_or_else(|| {
+            format!(
+                "invalid artifact destination {}",
+                movement.destination.display()
+            )
+        })?;
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("create {}: {error}", parent.display()))?;
+        std::fs::rename(&movement.source, &movement.destination).map_err(|error| {
+            format!(
+                "move artifact {} to {}: {error}",
+                movement.source.display(),
+                movement.destination.display()
+            )
+        })?;
+    }
+    for root in cleanup_roots {
+        remove_empty_artifact_tree(root)?;
+    }
+    Ok(())
+}
+
+fn remove_empty_artifact_tree(path: &std::path::Path) -> Result<(), String> {
+    if !path.is_dir() {
+        return Ok(());
+    }
+    for entry in
+        std::fs::read_dir(path).map_err(|error| format!("list {}: {error}", path.display()))?
+    {
+        let entry = entry.map_err(|error| format!("list {}: {error}", path.display()))?;
+        if entry
+            .file_type()
+            .map_err(|error| format!("inspect {}: {error}", entry.path().display()))?
+            .is_dir()
+        {
+            remove_empty_artifact_tree(&entry.path())?;
+        }
+    }
+    match std::fs::remove_dir(path) {
+        Ok(()) => Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(format!(
+            "remove empty directory {}: {error}",
+            path.display()
+        )),
+    }
+}
+
+fn contains_rocksdb(path: &std::path::Path) -> Result<bool, String> {
+    if !path.is_dir() {
+        return Ok(false);
+    }
+    if path.join("CURRENT").is_file() {
+        return Ok(true);
+    }
+    for entry in
+        std::fs::read_dir(path).map_err(|error| format!("list {}: {error}", path.display()))?
+    {
+        let entry = entry.map_err(|error| format!("list {}: {error}", path.display()))?;
+        if entry
+            .file_type()
+            .map_err(|error| format!("inspect {}: {error}", entry.path().display()))?
+            .is_dir()
+            && contains_rocksdb(&entry.path())?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn migration_control_dir(root: &std::path::Path) -> PathBuf {
+    let root_name = root
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("live_db");
+    let control_name = if root_name == "live_db" {
+        "live_control".to_string()
+    } else {
+        format!("{root_name}_control")
+    };
+    root.parent().unwrap_or(root).join(control_name)
+}
+
+fn restore_current_session_marker(control_dir: &std::path::Path) -> Result<(), String> {
+    let marker = control_dir.join("current_session");
+    match std::fs::read_to_string(&marker) {
+        Ok(value) => {
+            if valid_live_session_id(value.trim()) {
+                return Ok(());
+            }
+            return Err(format!("invalid session id in {}", marker.display()));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("read {}: {error}", marker.display())),
+    }
+    if !control_dir.is_dir() {
+        return Ok(());
+    }
+    let mut candidates = Vec::new();
+    for entry in std::fs::read_dir(control_dir)
+        .map_err(|error| format!("list {}: {error}", control_dir.display()))?
+    {
+        let entry = entry.map_err(|error| format!("list {}: {error}", control_dir.display()))?;
+        if !entry
+            .file_type()
+            .map_err(|error| format!("inspect {}: {error}", entry.path().display()))?
+            .is_file()
+        {
+            continue;
+        }
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        let Some(session_id) = file_name.strip_suffix(".instances.yaml") else {
+            continue;
+        };
+        if valid_live_session_id(session_id) {
+            let modified = entry
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .map_err(|error| {
+                    format!("read metadata for {}: {error}", entry.path().display())
+                })?;
+            candidates.push((modified, session_id.to_string()));
+        }
+    }
+    candidates.sort_by(|left, right| left.0.cmp(&right.0));
+    if let Some((_, session_id)) = candidates.pop() {
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&marker)
+            .map_err(|error| format!("create session marker {}: {error}", marker.display()))?;
+        writeln!(file, "{session_id}")
+            .and_then(|()| file.sync_all())
+            .map_err(|error| format!("write session marker {}: {error}", marker.display()))?;
+        println!("restored dashboard session marker: {session_id}");
+    }
+    Ok(())
+}
+
+fn valid_live_session_id(session_id: &str) -> bool {
+    !session_id.is_empty()
+        && session_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+}
+
+fn legacy_worker_instance_hints(
+    root: &std::path::Path,
+) -> Result<std::collections::BTreeMap<String, uets_db::StrategyInstance>, String> {
+    let mut hints = std::collections::BTreeMap::new();
+    for control_dir in [root.join("control"), migration_control_dir(root)] {
+        let entries = match std::fs::read_dir(&control_dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("list {}: {error}", control_dir.display())),
+        };
+        for entry in entries {
+            let entry =
+                entry.map_err(|error| format!("list {}: {error}", control_dir.display()))?;
+            if !entry
+                .file_type()
+                .map_err(|error| format!("inspect {}: {error}", entry.path().display()))?
+                .is_file()
+            {
+                continue;
+            }
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            let Some(session_id) = file_name.strip_suffix(".instances.yaml") else {
+                continue;
+            };
+            if !valid_live_session_id(session_id) {
+                continue;
+            }
+            let content = std::fs::read_to_string(entry.path())
+                .map_err(|error| format!("read {}: {error}", entry.path().display()))?;
+            let instances: Vec<DashboardInstanceState> = serde_yaml::from_str(&content)
+                .map_err(|error| format!("parse {}: {error}", entry.path().display()))?;
+            for instance in instances {
+                let (strategy, asset) =
+                    parse_strategy_instance(&instance.identity).map_err(|error| {
+                        format!("parse identity in {}: {error}", entry.path().display())
+                    })?;
+                let identity = uets_db::StrategyInstance::new(strategy, asset);
+                let worker_session = format!(
+                    "{}_{}_{}",
+                    session_id, identity.strategy_id, identity.asset_id
+                );
+                if let Some(previous) = hints.insert(worker_session.clone(), identity.clone()) {
+                    if previous != identity {
+                        return Err(format!(
+                            "conflicting dashboard identities for legacy worker store {worker_session}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(hints)
 }
 
 /// `db verify-checkpoint DAY DIR`: open every database listed in the daily
@@ -2808,22 +3551,26 @@ fn cmd_db_verify_checkpoint(args: &[String]) -> Result<(), String> {
     if entries.is_empty() {
         return Err("checkpoint MANIFEST lists no databases".into());
     }
+    let mut verified_kinds = std::collections::BTreeSet::new();
     for entry in entries {
-        let (kind_name, session) = entry
-            .split_once('/')
-            .ok_or_else(|| format!("bad MANIFEST entry: {entry}"))?;
+        if entry.contains('\\') || entry.starts_with('/') || entry.ends_with('/') {
+            return Err(format!("bad MANIFEST entry: {entry}"));
+        }
+        let (kind_name, store) = match entry.split_once('/') {
+            Some((kind, store)) => (kind, Some(store)),
+            None => (entry, None),
+        };
         let kind = DbKind::from_dir_name(kind_name)
             .ok_or_else(|| format!("bad MANIFEST kind: {kind_name}"))?;
-        if session.is_empty()
-            || session == "."
-            || session == ".."
-            || !session
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        {
-            return Err(format!("bad MANIFEST session: {session}"));
-        }
-        let path = checkpoint_dir.join(kind.dir_name()).join(session);
+        verified_kinds.insert(kind);
+        let relative_path = match (kind, store) {
+            (DbKind::Telemetry, None) => PathBuf::from(kind.dir_name()),
+            (_, Some(store)) if valid_checkpoint_store_name(store) => {
+                PathBuf::from(kind.dir_name()).join(store)
+            }
+            _ => return Err(format!("bad MANIFEST store path: {entry}")),
+        };
+        let path = checkpoint_dir.join(relative_path);
         if !path.is_dir() {
             return Err(format!("checkpoint is missing {entry}"));
         }
@@ -2831,9 +3578,12 @@ fn cmd_db_verify_checkpoint(args: &[String]) -> Result<(), String> {
             UetsDb::open(&path).map_err(|error| format!("open checkpoint {entry}: {error}"))?;
         let detail = match kind {
             DbKind::Telemetry => {
-                let records = db
-                    .query_telemetry(session)
-                    .map_err(|error| format!("read checkpoint {entry}: {error}"))?;
+                let records = if let Some(session) = store {
+                    db.query_telemetry(session)
+                } else {
+                    db.query_all_telemetry()
+                }
+                .map_err(|error| format!("read checkpoint {entry}: {error}"))?;
                 format!("telemetry_records={}", records.len())
             }
             DbKind::Portfolio | DbKind::Trades => {
@@ -2856,11 +3606,21 @@ fn cmd_db_verify_checkpoint(args: &[String]) -> Result<(), String> {
             .map_err(|error| format!("close checkpoint {entry}: {error}"))?;
         println!("checkpoint valid: day={day} {entry} {detail}");
     }
+    require_all_db_kinds(&verified_kinds, "checkpoint MANIFEST")?;
     Ok(())
 }
 
+fn valid_checkpoint_store_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-' | '@')
+        })
+}
+
 /// `db checkpoint DAY DIR`: checkpoint every database of a sealed, completed UTC
-/// day into `DIR/<kind>/<session>` and write `DIR/MANIFEST`. Never touches the
+/// day into `DIR/<kind>/<store>` and write `DIR/MANIFEST`. Never touches the
 /// live day and never talks to the running UETS process.
 fn cmd_db_checkpoint(args: &[String]) -> Result<(), String> {
     let [day, destination] = args else {
@@ -2895,11 +3655,35 @@ fn cmd_db_checkpoint(args: &[String]) -> Result<(), String> {
     {
         return Err("checkpoint destination cannot contain line breaks".into());
     }
-    let dirs = partition::db_dirs_in_day(&root, day)
+    let existing_dirs = partition::db_dirs_in_day(&root, day)
         .map_err(|error| format!("list databases of {day}: {error}"))?;
-    if dirs.is_empty() {
+    if existing_dirs.is_empty() {
         return Err(format!("day {day} has no databases"));
     }
+    let existing_kinds: std::collections::BTreeSet<_> =
+        existing_dirs.iter().map(|(kind, _, _)| *kind).collect();
+    require_all_db_kinds(
+        &existing_kinds,
+        &format!("day {day}; refusing an incomplete archive"),
+    )?;
+    if let Some((_, _, path)) = existing_dirs
+        .iter()
+        .find(|(_, _, path)| rocksdb_dir_locked(path))
+    {
+        return Err(format!(
+            "{} is held by another process; day {day} is not closed",
+            path.display()
+        ));
+    }
+    build_daily_trade_aggregate(&root, day)?;
+    let dirs = partition::db_dirs_in_day(&root, day)
+        .map_err(|error| format!("list databases of {day}: {error}"))?;
+    let present_kinds: std::collections::BTreeSet<_> =
+        dirs.iter().map(|(kind, _, _)| *kind).collect();
+    require_all_db_kinds(
+        &present_kinds,
+        &format!("day {day}; refusing an incomplete archive"),
+    )?;
     std::fs::create_dir_all(&destination)
         .map_err(|error| format!("create {}: {error}", destination.display()))?;
 
@@ -2911,16 +3695,29 @@ fn cmd_db_checkpoint(args: &[String]) -> Result<(), String> {
                 path.display()
             ));
         }
-        let target_parent = destination.join(kind.dir_name());
-        std::fs::create_dir_all(&target_parent)
+        let mut relative_path = PathBuf::from(kind.dir_name());
+        if !session.is_empty() {
+            if !valid_checkpoint_store_name(session) {
+                return Err(format!("invalid {} store name: {session}", kind.dir_name()));
+            }
+            relative_path.push(session);
+        }
+        let target_path = destination.join(&relative_path);
+        let target_parent = target_path
+            .parent()
+            .ok_or_else(|| format!("invalid checkpoint path: {}", target_path.display()))?;
+        std::fs::create_dir_all(target_parent)
             .map_err(|error| format!("create {}: {error}", target_parent.display()))?;
         let db = UetsDb::open(path)
             .map_err(|error| format!("open {} for checkpoint: {error}", path.display()))?;
-        db.create_checkpoint(target_parent.join(session))
+        db.create_checkpoint(&target_path)
             .map_err(|error| format!("checkpoint {}: {error}", path.display()))?;
         db.shutdown()
             .map_err(|error| format!("close {}: {error}", path.display()))?;
-        manifest.push_str(&format!("{}/{session}\n", kind.dir_name()));
+        manifest.push_str(&format!(
+            "{}\n",
+            relative_path.to_string_lossy().replace('\\', "/")
+        ));
     }
     std::fs::write(destination.join("MANIFEST"), manifest)
         .map_err(|error| format!("write checkpoint MANIFEST: {error}"))?;
@@ -2930,154 +3727,6 @@ fn cmd_db_checkpoint(args: &[String]) -> Result<(), String> {
         dirs.len()
     );
     Ok(())
-}
-
-fn list_session_dirs(root: &std::path::Path, stage: &str) -> Vec<String> {
-    let stage_dir = root.join(stage);
-    let mut out = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&stage_dir) {
-        for entry in entries.flatten() {
-            if entry.path().is_dir()
-                && let Some(name) = entry.file_name().to_str()
-            {
-                out.push(name.to_string());
-            }
-        }
-    }
-    out
-}
-
-fn print_all_sessions(root: &std::path::Path) -> Result<(), String> {
-    let trades_sessions = session_ids(root, DbKind::Trades);
-    let portfolio_sessions = session_ids(root, DbKind::Portfolio);
-
-    let mut all: std::collections::BTreeSet<String> = trades_sessions.into_iter().collect();
-    all.extend(portfolio_sessions);
-    all.extend(session_ids(root, DbKind::Telemetry));
-
-    if all.is_empty() {
-        println!("no sessions found");
-        return Ok(());
-    }
-    println!("sessions:");
-    for sid in &all {
-        let mut trades = 0usize;
-        for path in db_dirs(root, DbKind::Trades, sid) {
-            trades += UetsDb::open(path)
-                .and_then(|db| db.query_trades(&QueryFilter::new().session(sid)))
-                .map_err(|e| e.to_string())?
-                .len();
-        }
-        let mut portfolios = 0usize;
-        for path in db_dirs(root, DbKind::Portfolio, sid) {
-            portfolios += UetsDb::open(path)
-                .and_then(|db| db.query_portfolio(&QueryFilter::new().session(sid)))
-                .map_err(|e| e.to_string())?
-                .len();
-        }
-        let mut telemetry = 0usize;
-        for path in db_dirs(root, DbKind::Telemetry, sid) {
-            telemetry += UetsDb::open(path)
-                .and_then(|db| db.query_telemetry(sid))
-                .map_err(|e| e.to_string())?
-                .len();
-        }
-        println!(
-            "  {}  trades={} portfolio={} telemetry={}",
-            sid, trades, portfolios, telemetry
-        );
-    }
-    Ok(())
-}
-
-fn print_telemetry(root: &std::path::Path, sid: &str) -> Result<(), String> {
-    let dirs = db_dirs(root, DbKind::Telemetry, sid);
-    if dirs.is_empty() {
-        return Ok(());
-    }
-    let mut samples = Vec::new();
-    for path in dirs {
-        let db = UetsDb::open(&path).map_err(|e| format!("open telemetry: {e}"))?;
-        samples.extend(
-            db.query_telemetry(sid)
-                .map_err(|e| format!("read telemetry: {e}"))?,
-        );
-    }
-    println!("telemetry: {} samples", samples.len());
-    for sample in samples.iter().rev().take(5).rev() {
-        println!(
-            "  t={} connections={} ram={:.2} MB cpu={:.2}% latency_sum={:.3} ms mean={:.6} ms observations={}",
-            sample.timestamp_ms,
-            sample.connection_count,
-            sample.total_ram_mb,
-            sample.total_cpu_percent,
-            sample.latency_sum_ms,
-            sample.latency_mean_ms.unwrap_or_default(),
-            sample.latency_observations,
-        );
-    }
-    Ok(())
-}
-
-fn print_session(
-    trades_db: &UetsDb,
-    portfolio_db: &UetsDb,
-    sid: &str,
-    filter: &QueryFilter,
-) -> Result<(), String> {
-    let trades = trades_db.query_trades(filter).map_err(|e| e.to_string())?;
-    let portfolios = portfolio_db
-        .query_portfolio(filter)
-        .map_err(|e| e.to_string())?;
-
-    println!("session: {sid}");
-    println!(
-        "  trades: {}   portfolio: {}",
-        trades.len(),
-        portfolios.len()
-    );
-
-    if !trades.is_empty() {
-        println!("  trades:");
-        for t in &trades {
-            println!(
-                "    t={}  sym={}  strat={}  asset={}  decision={:?}  price={:?}",
-                t.event_time.timestamp_millis(),
-                t.symbol,
-                t.instance.strategy_id,
-                t.instance.asset_id,
-                t.decision,
-                t.entry_price
-            );
-        }
-    }
-
-    if !portfolios.is_empty() {
-        println!("  portfolio:");
-        for p in &portfolios {
-            println!(
-                "    t={}  cash={:.2}  equity={:.2}  realized={:.2}  unrealized={:.2}  dd={:.4}  ret={:.4}",
-                p.timestamp.timestamp_millis(),
-                p.cash,
-                p.equity,
-                p.realized_pnl,
-                p.unrealized_pnl,
-                p.max_drawdown,
-                p.cumulative_return
-            );
-        }
-    }
-
-    Ok(())
-}
-
-fn print_instance(
-    trades_db: &UetsDb,
-    portfolio_db: &UetsDb,
-    sid: &str,
-    filter: &QueryFilter,
-) -> Result<(), String> {
-    print_session(trades_db, portfolio_db, sid, filter)
 }
 
 fn main() -> ExitCode {
@@ -3187,7 +3836,7 @@ fn main() -> ExitCode {
                 eprintln!("usage: dev_test feed <symbol> <strategy>@<asset> [...]");
                 return ExitCode::FAILURE;
             }
-            let mut config = live::CaptureConfig::new(&rest[0], default_live_db_dir());
+            let mut config = live::CaptureConfig::new(&rest[0], default_live_capture_dir());
             config.fanout_instances = rest.iter().skip(1).cloned().collect();
             return match live::run_capture(config) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -3323,10 +3972,289 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod strategy_instance_tests {
     use super::{
-        DashboardInstanceState, apply_supervisor_errors, parse_strategy_instance,
-        read_dashboard_instances, split_run_requests, validate_playback_run_requests,
-        write_dashboard_instances,
+        DashboardInstanceState, DbKind, QueryFilter, UetsDb, apply_supervisor_errors, daily_layout,
+        cmd_db_verify_checkpoint, execute_artifact_moves, legacy_worker_instance_hints,
+        migration_control_dir, parse_strategy_instance, partition, plan_legacy_artifact_moves,
+        read_dashboard_instances, require_all_db_kinds, restore_current_session_marker,
+        split_run_requests, validate_playback_run_requests, write_dashboard_instances,
     };
+
+    #[test]
+    fn daily_layout_lists_each_date_and_rocksdb_store() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let day = "2026-11-13";
+        for (kind, store) in [
+            (DbKind::Telemetry, ""),
+            (DbKind::Portfolio, "ofmr@btcusdt"),
+            (DbKind::Trades, "aggregate"),
+            (DbKind::Trades, "ofmr@btcusdt"),
+        ] {
+            let path = partition::db_path(root, day, kind, store);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let db = UetsDb::open(path).unwrap();
+            db.shutdown().unwrap();
+        }
+
+        assert_eq!(
+            daily_layout(root).unwrap(),
+            vec![(
+                day.to_string(),
+                vec![
+                    (DbKind::Telemetry, String::new()),
+                    (DbKind::Portfolio, "ofmr@btcusdt".to_string()),
+                    (DbKind::Trades, "aggregate".to_string()),
+                    (DbKind::Trades, "ofmr@btcusdt".to_string()),
+                ],
+            )]
+        );
+    }
+
+    #[test]
+    fn backup_requires_all_three_independent_rocksdb_kinds() {
+        let all = std::collections::BTreeSet::from(DbKind::ALL);
+        assert!(require_all_db_kinds(&all, "fixture").is_ok());
+
+        for missing in DbKind::ALL {
+            let present: std::collections::BTreeSet<_> = DbKind::ALL
+                .into_iter()
+                .filter(|kind| *kind != missing)
+                .collect();
+            let error = require_all_db_kinds(&present, "fixture").unwrap_err();
+            assert!(error.contains(missing.dir_name()), "{error}");
+        }
+    }
+
+    #[test]
+    fn legacy_playback_artifacts_merge_without_overwriting_existing_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("live_db");
+        let source = root.join("playback").join("reports");
+        let destination = directory.path().join("playback").join("reports");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(&destination).unwrap();
+        std::fs::write(destination.join("kept.json"), b"keep").unwrap();
+        std::fs::write(source.join("moved.json"), b"move").unwrap();
+
+        let moves = plan_legacy_artifact_moves(&root).unwrap();
+        execute_artifact_moves(&moves, &[root.join("control"), root.join("playback")]).unwrap();
+
+        assert_eq!(
+            std::fs::read(destination.join("kept.json")).unwrap(),
+            b"keep"
+        );
+        assert_eq!(
+            std::fs::read(destination.join("moved.json")).unwrap(),
+            b"move"
+        );
+        assert!(!root.join("playback").exists());
+    }
+
+    #[test]
+    fn legacy_artifact_collision_is_rejected_before_any_move() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("live_db");
+        let source = root.join("playback").join("reports");
+        let destination = directory.path().join("playback").join("reports");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(&destination).unwrap();
+        std::fs::write(source.join("report.json"), b"legacy").unwrap();
+        std::fs::write(destination.join("report.json"), b"new").unwrap();
+
+        let error = plan_legacy_artifact_moves(&root).unwrap_err();
+        assert!(error.contains("artifact collision"));
+        assert!(source.join("report.json").is_file());
+        assert_eq!(
+            std::fs::read(destination.join("report.json")).unwrap(),
+            b"new"
+        );
+    }
+
+    #[test]
+    fn missing_current_session_marker_uses_latest_saved_instance_list() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("live_db");
+        let control = migration_control_dir(&root);
+        std::fs::create_dir_all(&control).unwrap();
+        std::fs::write(
+            control.join("older.instances.yaml"),
+            b"- identity: ofmr@btcusdt\n",
+        )
+        .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(
+            control.join("newer.instances.yaml"),
+            b"- identity: ofmr@ethusdt\n",
+        )
+        .unwrap();
+
+        restore_current_session_marker(&control).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(control.join("current_session"))
+                .unwrap()
+                .trim(),
+            "newer"
+        );
+    }
+
+    #[test]
+    fn saved_dashboard_config_maps_runtime_only_worker_database() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("live_db");
+        let control = root.join("control");
+        std::fs::create_dir_all(&control).unwrap();
+        std::fs::write(
+            control.join("live_123456789_7.instances.yaml"),
+            "- identity: ofmr@btcusdt\n  enabled: true\n",
+        )
+        .unwrap();
+
+        let hints = legacy_worker_instance_hints(&root).unwrap();
+
+        assert_eq!(
+            hints.get("live_123456789_7_ofmr_btcusdt"),
+            Some(&uets_db::StrategyInstance::new("ofmr", "btcusdt"))
+        );
+    }
+
+    #[test]
+    fn backup_verifier_opens_each_real_rocksdb_and_rejects_a_missing_kind() {
+        let directory = tempfile::tempdir().unwrap();
+        let checkpoint = directory.path().join("rocksdb_backup");
+        let session = "backup-proof-session";
+        let mut manifest = String::new();
+        for kind in DbKind::ALL {
+            let path = checkpoint.join(kind.dir_name()).join(session);
+            let db = uets_db::UetsDb::open(&path).unwrap();
+            db.shutdown().unwrap();
+            manifest.push_str(&format!("{}/{session}\n", kind.dir_name()));
+        }
+        std::fs::write(checkpoint.join("MANIFEST"), &manifest).unwrap();
+
+        let args = vec![
+            "2026-11-30".to_string(),
+            checkpoint.to_string_lossy().into_owned(),
+        ];
+        cmd_db_verify_checkpoint(&args).expect("all three RocksDBs open and verify");
+
+        std::fs::remove_dir_all(checkpoint.join("telemetry")).unwrap();
+        std::fs::write(
+            checkpoint.join("MANIFEST"),
+            manifest
+                .lines()
+                .filter(|entry| !entry.starts_with("telemetry/"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
+        let error = cmd_db_verify_checkpoint(&args).unwrap_err();
+        assert!(
+            error.contains("missing the required telemetry RocksDB"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn backup_verifier_accepts_the_daily_instance_layout() {
+        let directory = tempfile::tempdir().unwrap();
+        let checkpoint = directory.path().join("daily_checkpoint");
+        let entries = [
+            "telemetry",
+            "portfolio/ofmr@btcusdt",
+            "trades/aggregate",
+            "trades/ofmr@btcusdt",
+        ];
+        for entry in entries {
+            let db = UetsDb::open(checkpoint.join(entry)).unwrap();
+            db.shutdown().unwrap();
+        }
+        std::fs::write(
+            checkpoint.join("MANIFEST"),
+            format!("{}\n", entries.join("\n")),
+        )
+        .unwrap();
+
+        let args = vec![
+            "2026-11-30".to_string(),
+            checkpoint.to_string_lossy().into_owned(),
+        ];
+        cmd_db_verify_checkpoint(&args).expect("daily RocksDB layout should verify");
+    }
+
+    #[test]
+    fn daily_trade_aggregate_is_complete_and_idempotent() {
+        use chrono::{TimeZone, Utc};
+        use uets_db::{SchemaVersion, StrategyInstance, TradeIntent, TradeRecord};
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let day = "2026-01-01";
+        for (strategy, asset) in [("ofmr", "btcusdt"), ("ofmr", "ethusdt")] {
+            let path = partition::db_path(
+                root,
+                day,
+                DbKind::Trades,
+                &StrategyInstance::new(strategy, asset).composite(),
+            );
+            let db = UetsDb::open(path).unwrap();
+            let timestamp = if asset == "btcusdt" { 0 } else { 1 };
+            db.write_trade(&TradeRecord {
+                schema: SchemaVersion::default(),
+                session_id: format!("session-{asset}"),
+                instance: StrategyInstance::new(strategy, asset),
+                symbol: asset.to_ascii_uppercase(),
+                event_time: Utc
+                    .timestamp_opt(1_767_225_600 + timestamp, 0)
+                    .single()
+                    .unwrap(),
+                feature_inputs: "{}".into(),
+                decision: TradeIntent::Long,
+                decision_metadata: "{}".into(),
+                intent: TradeIntent::Long,
+                order_events: Vec::new(),
+                entry_price: Some(100.0),
+                exit_price: None,
+                tp_price: None,
+                sl_price: None,
+                vertical_time: None,
+                fill_qty: 1.0,
+                fees: 0.0,
+                realized_pnl: 0.0,
+                model_version: strategy.into(),
+                config_id: strategy.into(),
+            })
+            .unwrap();
+            db.shutdown().unwrap();
+        }
+
+        let aggregate_path = partition::db_path(root, day, DbKind::Trades, "aggregate");
+        super::build_daily_trade_aggregate(root, day).unwrap();
+        let aggregate = UetsDb::open(&aggregate_path).unwrap();
+        let mut stale = aggregate.query_trades(&QueryFilter::new()).unwrap()[0].clone();
+        stale.session_id = "obsolete-session".into();
+        stale.event_time += chrono::Duration::days(1);
+        aggregate.write_trade(&stale).unwrap();
+        aggregate.shutdown().unwrap();
+
+        super::build_daily_trade_aggregate(root, day).unwrap();
+        super::build_daily_trade_aggregate(root, day).unwrap();
+
+        let aggregate = UetsDb::open(aggregate_path).unwrap();
+        let records = aggregate.query_trades(&QueryFilter::new()).unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(
+            records
+                .iter()
+                .any(|record| record.instance.asset_id == "btcusdt")
+        );
+        assert!(
+            records
+                .iter()
+                .any(|record| record.instance.asset_id == "ethusdt")
+        );
+        aggregate.shutdown().unwrap();
+    }
 
     #[test]
     fn parses_canonical_identity_case_insensitively() {
@@ -3378,7 +4306,7 @@ mod strategy_instance_tests {
     fn restart_restores_all_dashboard_instances_and_session_data_after_crash() {
         let directory = tempfile::tempdir().unwrap();
         let live_db_root = directory.path();
-        let control_dir = live_db_root.join("control");
+        let control_dir = super::live_control_dir(live_db_root);
         std::fs::create_dir_all(&control_dir).unwrap();
 
         // 1. Initial run: choose session id
@@ -3404,7 +4332,7 @@ mod strategy_instance_tests {
         std::fs::write(session_db.join("trades.log"), b"session trade record 123").unwrap();
 
         // 2. Simulate crash: process dies without calling retire_session_marker
-        assert!(live_db_root.join("current_session").exists());
+        assert!(control_dir.join("current_session").exists());
 
         // 3. Restart: reuse_rocksdb = true
         let restored_session = super::choose_session_id(live_db_root, true).unwrap();
@@ -3418,6 +4346,70 @@ mod strategy_instance_tests {
             std::fs::read(session_db.join("trades.log")).unwrap(),
             b"session trade record 123"
         );
+    }
+
+    #[test]
+    fn crash_reopen_preserves_session_in_all_three_real_rocksdbs() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let session_id = super::choose_session_id(root, false).unwrap();
+        let control_dir = super::live_control_dir(root);
+        let instance_file = control_dir.join(format!("{session_id}.instances.yaml"));
+        let instances = vec![DashboardInstanceState {
+            identity: "ofmr@btcusdt".into(),
+            enabled: true,
+        }];
+        write_dashboard_instances(&instance_file, &instances).unwrap();
+
+        // Persist a marker in each daily store, then drop every handle to model
+        // an abrupt process termination.
+        let day = partition::utc_today();
+        let instance = "ofmr@btcusdt";
+        for kind in DbKind::ALL {
+            let store = if kind == DbKind::Telemetry {
+                "telemetry"
+            } else {
+                instance
+            };
+            let path = partition::db_path(root, &day, kind, store);
+            let db = uets_db::UetsDb::open(&path).unwrap();
+            db.write_runtime_state("crash_recovery_probe", kind.dir_name().as_bytes())
+                .unwrap();
+            db.flush().unwrap();
+            db.shutdown().unwrap();
+        }
+
+        // No clean-quit marker retirement occurred. The restarted process must
+        // select the same session and can reopen every persisted RocksDB.
+        let reattached = super::choose_session_id(root, true).unwrap();
+        assert_eq!(reattached, session_id);
+        assert_eq!(
+            read_dashboard_instances(&instance_file).unwrap(),
+            Some(instances)
+        );
+        let mut verified = Vec::new();
+        for kind in DbKind::ALL {
+            let store = if kind == DbKind::Telemetry {
+                "telemetry"
+            } else {
+                instance
+            };
+            let path = partition::db_path(root, &day, kind, store);
+            let db = uets_db::UetsDb::open(path).unwrap();
+            assert_eq!(
+                db.read_runtime_state("crash_recovery_probe").unwrap(),
+                Some(kind.dir_name().as_bytes().to_vec())
+            );
+            db.shutdown().unwrap();
+            verified.push(kind.dir_name());
+        }
+        println!(
+            "CRASH_RECOVERY_PROOF session={reattached} reattached=true dashboard_instances=1 daily_rocksdbs_verified={} kinds={}",
+            verified.len(),
+            verified.join(",")
+        );
+        assert!(!root.join("current_session").exists());
+        assert!(!root.join("control").exists());
     }
 
     #[test]
@@ -3515,7 +4507,9 @@ mod strategy_instance_tests {
     #[test]
     fn reuse_flag_rejects_path_like_session_markers() {
         let directory = tempfile::tempdir().unwrap();
-        std::fs::write(directory.path().join("current_session"), "../outside").unwrap();
+        let control_dir = super::live_control_dir(directory.path());
+        std::fs::create_dir_all(&control_dir).unwrap();
+        std::fs::write(control_dir.join("current_session"), "../outside").unwrap();
         assert!(super::choose_session_id(directory.path(), true).is_err());
     }
 
@@ -3533,7 +4527,11 @@ mod strategy_instance_tests {
         super::retire_session_marker(directory.path(), &session_id)
             .map_err(std::io::Error::other)?;
 
-        assert!(!directory.path().join("current_session").exists());
+        assert!(
+            !super::live_control_dir(directory.path())
+                .join("current_session")
+                .exists()
+        );
         assert_eq!(std::fs::read(record)?, b"still here");
         assert_ne!(
             super::choose_session_id(directory.path(), true).map_err(std::io::Error::other)?,

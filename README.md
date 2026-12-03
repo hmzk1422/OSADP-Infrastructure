@@ -133,7 +133,7 @@ Choose `playback.method`: `parametric_monte_carlo` (synthetic paths),
 `purged_walk_forward` (single asset), or `cpcv` (CryptoL2 Parquet; multiple
 symbols supported). Analysis selectors such as `run ofmr@pwf ofmr@cpcv`
 discover strategy folders under `uetsh/strategy/` and save reports/equity paths
-in `market_data/live_db/playback/`. `cryptol2` reads locally staged Parquet;
+in `market_data/playback/`. `cryptol2` reads locally staged Parquet;
 the separate lazy loader only accepts explicit synthetic test data. Remote
 month-at-a-time streaming and historical decisions through the live dashboard
 are not implemented. The modular PWF/CPCV runners are experimental generic

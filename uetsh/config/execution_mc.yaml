@@ -10,6 +10,13 @@ playback:
     path_glob: market_data/matched/{symbol}/merged_*.parquet
     root: market_data/matched
     symbol: BTCUSDT
+  remote_market_data:
+    root: market_data
+    start_date: "2025-06-28"
+    end_date: "2025-07-01" # exclusive
+    binance_market: um
+    download_workers: 4
+    tick_size: 0.1
   fee_bps: 4.0
   max_abs_correlation: 0.5
   max_paths: 50
@@ -22,7 +29,8 @@ playback:
   n_test_splits: 2
   periods_per_year: 252.0
   purge_bars: 5
-  source: synthetic
+  source: cryptol2_remote
+  bar_seconds: 300.0
   starting_capital: 10000.0
   synthetic:
     bar_seconds: 1.0

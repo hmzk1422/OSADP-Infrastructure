@@ -110,6 +110,28 @@ fn read_csv(path: &Path) -> std::io::Result<Table> {
     Ok(Table { header, rows })
 }
 
+fn read_jsonl(path: &Path) -> std::io::Result<Table> {
+    let text = std::fs::read_to_string(path)?;
+    let header: Vec<String> = stream_handler::schema().iter().map(|name| (*name).to_string()).collect();
+    let rows = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let value: serde_json::Value = serde_json::from_str(line)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+            Ok(header
+                .iter()
+                .map(|name| match &value[name] {
+                    serde_json::Value::Null => String::new(),
+                    serde_json::Value::String(value) => value.clone(),
+                    other => other.to_string(),
+                })
+                .collect())
+        })
+        .collect::<std::io::Result<Vec<Vec<String>>>>()?;
+    Ok(Table { header, rows })
+}
+
 /// Column index of `name`, or a panic naming what *is* there.
 fn column(table: &Table, name: &str) -> usize {
     table
@@ -440,18 +462,18 @@ fn live_capture_holds_100ms_cadence_and_reports_its_losses() {
     let result = child.wait_with_output().expect("collect output");
     let stderr = String::from_utf8_lossy(&result.stderr);
 
-    let csv = std::fs::read_dir(&dir)
+    let jsonl = std::fs::read_dir(&dir)
         .expect("list capture dir")
         .flatten()
         .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|e| e == "csv"))
-        .unwrap_or_else(|| panic!("no CSV written into {}\nstderr:\n{stderr}", dir.display()));
-    let table = read_csv(&csv).expect("read capture csv");
+        .find(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        .unwrap_or_else(|| panic!("no JSONL written into {}\nstderr:\n{stderr}", dir.display()));
+    let table = read_jsonl(&jsonl).expect("read capture JSONL");
 
     // -- Report: what a human needs to see with --nocapture ----------------
 
     println!("\n=== live capture ===");
-    println!("file      {}", csv.display());
+    println!("file      {}", jsonl.display());
     println!("rows      {}", table.rows.len());
     println!(
         "wall      {:.1?} ({:.1} rows/s)",

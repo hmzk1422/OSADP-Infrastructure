@@ -1,4 +1,4 @@
-//! `live.rs` — the live capture pipeline: websocket -> merge -> CSV.
+//! `live.rs` — the live capture pipeline: websocket -> merge -> canonical JSONL.
 //!
 //! This is the module that makes `executor.rs` produce the merged table. It is
 //! the only place that knows about Binance's wire format *and* about writing
@@ -7,7 +7,7 @@
 //!
 //! ```text
 //!   wss aggTrade   --\
-//!                     >-- parse --> ReorderBuffer --> Merger --> CsvRecorder
+//!                     >-- parse --> ReorderBuffer --> Merger --> JsonlRecorder
 //!   wss depth@100ms--/                                |
 //!                                                      +--> FeatureRow (core::feature)
 //! ```
@@ -37,7 +37,7 @@ use serde_json::Value;
 use tungstenite::{Message, WebSocket, connect, stream::MaybeTlsStream};
 
 use stream_handler::{
-    BookSnapshot, CsvRecorder, DEFAULT_LATENESS_MS, DEFAULT_LEVELS, DiffFrame, MarketEvent, Merger,
+    BookSnapshot, JsonlRecorder, DEFAULT_LATENESS_MS, DEFAULT_LEVELS, DiffFrame, MarketEvent, Merger,
     ReorderBuffer, Trade,
 };
 
@@ -76,7 +76,7 @@ impl MarketSource {
 #[derive(Clone, Debug)]
 pub struct CaptureConfig {
     pub symbol: String,
-    /// Where the CSV is written. Parent directories are created on demand.
+    /// Where canonical JSONL is written. Parent directories are created on demand.
     pub output: std::path::PathBuf,
     pub levels: usize,
     /// Reorder window for the two independently-arriving sockets.
@@ -98,7 +98,7 @@ impl CaptureConfig {
         let symbol = symbol.to_uppercase();
         let output = output_dir
             .into()
-            .join(format!("{symbol}_{}.csv", now_utc_compact()));
+            .join(format!("{symbol}_{}.jsonl", now_utc_compact()));
         Self {
             symbol,
             output,
@@ -118,7 +118,7 @@ impl CaptureConfig {
 struct Capture {
     merger: Merger,
     reorder: ReorderBuffer,
-    csv: CsvRecorder,
+    jsonl: JsonlRecorder,
     rows_written: u64,
     reseeds_pending: bool,
     fanout_skipped_invalid_book: u64,
@@ -211,7 +211,7 @@ impl Capture {
                 self.reseeds_pending = true;
             }
             let write_started = std::time::Instant::now();
-            if let Err(error) = self.csv.write_row(&mut self.merger, &row) {
+            if let Err(error) = self.jsonl.write_row(&mut self.merger, &row) {
                 self.persistence_errors = self.persistence_errors.saturating_add(1);
                 return Err(error.to_string());
             }
@@ -262,7 +262,7 @@ impl Capture {
         let mut written = 0;
         for ready in self.reorder.flush() {
             let (row, _) = self.merger.merge_event(ready);
-            self.csv
+            self.jsonl
                 .write_row(&mut self.merger, &row)
                 .map_err(|e| e.to_string())?;
             written += 1;
@@ -893,10 +893,10 @@ pub fn run_capture(config: CaptureConfig) -> Result<(), String> {
         )?)
     };
 
-    let csv = if config.append {
-        CsvRecorder::append(&config.output)
+    let jsonl = if config.append {
+        JsonlRecorder::append(&config.output)
     } else {
-        CsvRecorder::create(&config.output)
+        JsonlRecorder::create(&config.output)
     }
     .map_err(|e| e.to_string())?
     .flush_every(64);
@@ -908,7 +908,7 @@ pub fn run_capture(config: CaptureConfig) -> Result<(), String> {
     let capture = Arc::new(Mutex::new(Capture {
         merger: Merger::new(config.levels),
         reorder: ReorderBuffer::new(config.lateness_ms, 65_536),
-        csv,
+        jsonl,
         rows_written: 0,
         reseeds_pending: false,
         fanout,
@@ -926,11 +926,10 @@ pub fn run_capture(config: CaptureConfig) -> Result<(), String> {
 
     // Write the header immediately, before any data. Deferring it to the first
     // row leaves a zero-byte file whenever a capture connects but never
-    // receives data, and a headerless CSV is readable by nothing downstream.
+    // receives data; the JSONL sink writes a complete schema-bearing object per row.
     {
         let mut guard = capture.lock().expect("capture mutex poisoned");
-        guard.csv.write_header().map_err(|e| e.to_string())?;
-        guard.csv.flush().map_err(|e| e.to_string())?;
+        guard.jsonl.flush().map_err(|e| e.to_string())?;
     }
 
     // Seed first. The diff stream alone cannot build a correct book.
@@ -1263,11 +1262,11 @@ pub fn run_capture(config: CaptureConfig) -> Result<(), String> {
 
     let mut guard = capture.lock().expect("capture mutex poisoned");
     let trailing = guard.flush_pending()?;
-    guard.csv.flush().map_err(|e| e.to_string())?;
+    guard.jsonl.flush().map_err(|e| e.to_string())?;
     let counters = guard.merger.counters();
     eprintln!(
         "[capture] wrote {} rows ({} trailing)",
-        guard.csv.rows_written(),
+        guard.jsonl.rows_written(),
         trailing
     );
     eprintln!(
@@ -1453,19 +1452,17 @@ mod end_to_end {
     use crate::core::feature::{
         CanonicalIntegers, CanonicalTop, CanonicalValues, row_from_canonical,
     };
-    use stream_handler::schema;
 
     /// Drive real wire frames through the whole pipeline, offline.
     ///
-    /// This is the test that proves the claim the recorder makes: what the
-    /// capture writes is the merged table, column for column. It uses the
-    /// actual `parse_*` functions and the actual `Merger`/`CsvRecorder`, so a
+    /// This proves the recorder writes full canonical objects. It uses the
+    /// actual `parse_*` functions and the actual `Merger`/`JsonlRecorder`, so a
     /// schema change anywhere in the chain fails here.
-    fn run_offline(path: &std::path::Path) -> Vec<Vec<String>> {
+    fn run_offline(path: &std::path::Path) -> Vec<serde_json::Value> {
         let mut capture = Capture {
             merger: Merger::new(DEFAULT_LEVELS),
             reorder: ReorderBuffer::new(1_000, 1024),
-            csv: CsvRecorder::create(path).expect("create"),
+            jsonl: JsonlRecorder::create(path).expect("create"),
             rows_written: 0,
             reseeds_pending: false,
             fanout: None,
@@ -1504,41 +1501,28 @@ mod end_to_end {
             capture.offer(event).expect("offer");
         }
         capture.flush_pending().expect("flush");
-        capture.csv.flush().expect("csv flush");
+        capture.jsonl.flush().expect("jsonl flush");
 
         let text = std::fs::read_to_string(path).expect("read back");
         text.lines()
-            .map(|line| line.split(',').map(str::to_string).collect())
+            .map(|line| serde_json::from_str(line).expect("canonical JSONL object"))
             .collect()
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
         let mut p = std::env::temp_dir();
-        p.push(format!("uets_live_e2e_{name}.csv"));
+        p.push(format!("uets_live_e2e_{name}.jsonl"));
         let _ = std::fs::remove_file(&p);
         p
     }
 
     #[test]
-    fn written_header_matches_the_merger_schema_exactly() {
-        let path = temp("header");
-        let rows = run_offline(&path);
-        let header = &rows[0];
-        let schema = schema();
-        assert_eq!(header.len(), 128, "128 columns");
-        for (i, name) in schema.iter().enumerate() {
-            assert_eq!(&header[i], name, "column {i} must match schema()");
-        }
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn every_data_row_has_128_fields_including_the_header_row() {
+    fn every_jsonl_event_has_all_128_named_fields_without_a_header() {
         let path = temp("width");
         let rows = run_offline(&path);
-        assert!(rows.len() >= 3, "header plus several rows");
+        assert!(rows.len() >= 3, "several event objects");
         for row in &rows {
-            assert_eq!(row.len(), 128, "no row may shift a column");
+            assert_eq!(row.as_object().unwrap().len(), 128, "no field may be lost");
         }
         let _ = std::fs::remove_file(&path);
     }
@@ -1547,22 +1531,20 @@ mod end_to_end {
     fn a_trade_row_carries_the_book_and_empty_lob_identity() {
         let path = temp("trade");
         let rows = run_offline(&path);
-        let schema = schema().to_vec();
-        let index = |name: &str| schema.iter().position(|c| *c == name).expect(name);
         let trade_row = rows
             .iter()
-            .find(|r| r[index("event_type")] == "TRADE")
+            .find(|r| r["event_type"] == "TRADE")
             .expect("a TRADE row exists");
 
         // The book rides along on a trade row, as in the historical table.
-        assert_ne!(trade_row[index("book_state__best_bid_price")], "");
-        assert_ne!(trade_row[index("book_state__best_ask_price")], "");
+        assert!(!trade_row["book_state__best_bid_price"].is_null());
+        assert!(!trade_row["book_state__best_ask_price"].is_null());
         // But a trade is not a book update, so LOB identity stays absent.
-        assert_eq!(trade_row[index("lob__event_time")], "", "absent, not 0.0");
-        assert_eq!(trade_row[index("lob__final_update_id")], "");
+        assert!(trade_row["lob__event_time"].is_null(), "absent, not 0.0");
+        assert!(trade_row["lob__final_update_id"].is_null());
         // And the trade payload is present.
-        assert_eq!(trade_row[index("agg__price")], "108665.6");
-        assert_eq!(trade_row[index("agg__is_buyer_maker")], "True");
+        assert_eq!(trade_row["agg__price"], 108665.6);
+        assert_eq!(trade_row["agg__is_buyer_maker"], true);
         let _ = std::fs::remove_file(&path);
     }
 
@@ -1570,16 +1552,15 @@ mod end_to_end {
     fn a_lob_row_carries_lob_identity_and_empty_trade_block() {
         let path = temp("lob");
         let rows = run_offline(&path);
-        let schema = schema().to_vec();
-        let index = |name: &str| schema.iter().position(|c| *c == name).expect(name);
         let lob_row = rows
             .iter()
             .find(|r| {
-                r[index("event_type")] == "LOB" && !r[index("lob__final_update_id")].is_empty()
+                r["event_type"] == "LOB" && !r["lob__final_update_id"].is_null()
             })
             .expect("a LOB row with an update id exists");
-        assert_ne!(lob_row[index("lob__event_time")], "");
-        assert_eq!(lob_row[index("agg__price")], "", "no trade on a LOB row");
+        assert!(!lob_row["lob__event_time"].is_null());
+        assert!(lob_row["lob__final_update_id"].as_i64().unwrap() > 0);
+        assert!(lob_row["agg__price"].is_null(), "no trade on a LOB row");
         let _ = std::fs::remove_file(&path);
     }
 
@@ -1587,19 +1568,9 @@ mod end_to_end {
     fn depth_block_is_absent_never_zero() {
         let path = temp("depth");
         let rows = run_offline(&path);
-        let schema = schema().to_vec();
-        let first = schema
-            .iter()
-            .position(|c| *c == "depth__timestamp")
-            .unwrap();
-        let last = schema
-            .iter()
-            .position(|c| *c == "depth_state__notional_5")
-            .unwrap();
-        for row in &rows[1..] {
-            for field in &row[first..=last] {
-                assert_eq!(field, "", "depth columns must be absent, never 0.0");
-            }
+        for row in &rows {
+            assert!(row["depth__timestamp"].is_null(), "depth absent, never 0.0");
+            assert!(row["depth_state__notional_5"].is_null());
         }
         let _ = std::fs::remove_file(&path);
     }
@@ -1710,7 +1681,7 @@ mod strategy_fanout_tests {
         });
 
         let directory = tempfile::tempdir().expect("create test output directory");
-        let output = directory.path().join("capture.csv");
+        let output = directory.path().join("capture.jsonl");
         let (fanout, strategy_frames) = std::sync::mpsc::sync_channel(256);
         let mut merger = Merger::new(DEFAULT_LEVELS);
         merger.apply_seed(&BookSnapshot {
@@ -1721,7 +1692,7 @@ mod strategy_fanout_tests {
         let capture = Arc::new(Mutex::new(Capture {
             merger,
             reorder: ReorderBuffer::new(0, 8),
-            csv: CsvRecorder::create(&output).expect("create capture CSV"),
+            jsonl: JsonlRecorder::create(&output).expect("create capture JSONL"),
             rows_written: 0,
             reseeds_pending: false,
             fanout_skipped_invalid_book: 0,
@@ -1910,11 +1881,11 @@ mod strategy_fanout_tests {
     #[test]
     fn depth_disconnect_marks_book_stale_until_rest_reseed() {
         let path =
-            std::env::temp_dir().join(format!("uets_disconnect_reseed_{}.csv", std::process::id()));
+            std::env::temp_dir().join(format!("uets_disconnect_reseed_{}.jsonl", std::process::id()));
         let mut capture = Capture {
             merger: Merger::new(DEFAULT_LEVELS),
             reorder: ReorderBuffer::new(0, 8),
-            csv: CsvRecorder::create(&path).unwrap(),
+            jsonl: JsonlRecorder::create(&path).unwrap(),
             rows_written: 0,
             reseeds_pending: false,
             fanout_skipped_invalid_book: 0,
@@ -1998,7 +1969,7 @@ mod strategy_fanout_tests {
     #[test]
     fn invalid_book_temporarily_pauses_fanout_without_failing_capture() {
         let path = std::env::temp_dir().join(format!(
-            "uets_invalid_book_fanout_{}.csv",
+            "uets_invalid_book_fanout_{}.jsonl",
             std::process::id()
         ));
         let (sender, receiver) = std::sync::mpsc::sync_channel(8);
@@ -2006,7 +1977,7 @@ mod strategy_fanout_tests {
         let mut capture = Capture {
             merger: Merger::new(DEFAULT_LEVELS),
             reorder: ReorderBuffer::new(0, 8),
-            csv: CsvRecorder::create(&path).unwrap(),
+            jsonl: JsonlRecorder::create(&path).unwrap(),
             rows_written: 0,
             reseeds_pending: false,
             fanout_skipped_invalid_book: 0,
@@ -2021,7 +1992,6 @@ mod strategy_fanout_tests {
             source_reseed_failed: [false, false],
             last_source_evaluation: Instant::now(),
         };
-        capture.csv.write_header().unwrap();
         let trade = Trade {
             event_time_ms: 1_700_000_000_000,
             transact_time_ms: 1_700_000_000_000,
@@ -2065,11 +2035,11 @@ mod strategy_fanout_tests {
     #[test]
     fn bybit_takes_over_only_after_the_active_book_feed_times_out() {
         let path =
-            std::env::temp_dir().join(format!("uets_source_failover_{}.csv", std::process::id()));
+            std::env::temp_dir().join(format!("uets_source_failover_{}.jsonl", std::process::id()));
         let mut capture = Capture {
             merger: Merger::new(DEFAULT_LEVELS),
             reorder: ReorderBuffer::new(10_000, 8),
-            csv: CsvRecorder::create(&path).unwrap(),
+            jsonl: JsonlRecorder::create(&path).unwrap(),
             rows_written: 0,
             reseeds_pending: false,
             fanout_skipped_invalid_book: 0,
@@ -2131,13 +2101,13 @@ mod strategy_fanout_tests {
     #[test]
     fn bybit_takes_over_when_primary_rest_reseed_fails() {
         let path = std::env::temp_dir().join(format!(
-            "uets_source_reseed_failover_{}.csv",
+            "uets_source_reseed_failover_{}.jsonl",
             std::process::id()
         ));
         let mut capture = Capture {
             merger: Merger::new(DEFAULT_LEVELS),
             reorder: ReorderBuffer::new(0, 8),
-            csv: CsvRecorder::create(&path).unwrap(),
+            jsonl: JsonlRecorder::create(&path).unwrap(),
             rows_written: 0,
             reseeds_pending: true,
             fanout_skipped_invalid_book: 0,

@@ -6,9 +6,9 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
-use crate::gui::InstanceSnapshot;
-#[cfg(unix)]
 use crate::gui::aggregate_instances;
+#[cfg(unix)]
+use crate::gui::InstanceSnapshot;
 use crate::gui::{DashboardSnapshot, SnapshotSource};
 
 #[cfg(unix)]
@@ -102,6 +102,9 @@ impl SnapshotSource for SocketSnapshotSource {
                     if let Ok(instance) =
                         serde_json::from_slice::<InstanceSnapshot>(&buffer[..size])
                     {
+                        let mut instance = instance;
+                        instance.strategy_id = instance.strategy_id.trim().to_ascii_lowercase();
+                        instance.asset_id = instance.asset_id.trim().to_ascii_lowercase();
                         let identity = instance.identity();
                         if !instance.strategy_id.is_empty() && !instance.asset_id.is_empty() {
                             self.instances.insert(identity, (instance, Instant::now()));
@@ -157,5 +160,49 @@ impl SocketSnapshotSource {
             io::ErrorKind::Unsupported,
             "the live UETS monitor requires Unix-domain sockets on a Unix host",
         ))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn case_and_whitespace_variants_update_the_same_instance() {
+        let socket_path = std::env::temp_dir().join(format!(
+            "uets-gui-{}-{}.sock",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut source = SocketSnapshotSource::bind(&socket_path).unwrap();
+        let mut disabled = InstanceSnapshot {
+            strategy_id: "OFMR".into(),
+            asset_id: "BTCUSDT ".into(),
+            ..InstanceSnapshot::default()
+        };
+        disabled.statistics.status = Some("disabled".into());
+        publish_instance(&socket_path, &disabled).unwrap();
+
+        let mut enabled = InstanceSnapshot {
+            strategy_id: "ofmr".into(),
+            asset_id: "btcusdt".into(),
+            ..InstanceSnapshot::default()
+        };
+        enabled.statistics.status = Some("enabled".into());
+        publish_instance(&socket_path, &enabled).unwrap();
+
+        let snapshot = source.snapshot();
+        assert_eq!(snapshot.instances.len(), 1);
+        assert_eq!(snapshot.instances[0].identity(), "ofmr@btcusdt");
+        assert_eq!(
+            snapshot.instances[0].statistics.status.as_deref(),
+            Some("enabled")
+        );
+
+        drop(source);
+        std::fs::remove_file(socket_path).unwrap();
     }
 }

@@ -1,4 +1,4 @@
-//! Recorder: market-data capture. CSV today, RocksDB when the replay path needs it.
+//! Recorder: tracks market-data capture rows and drops without writing CSV files.
 //!
 //! Correction applied: drops are explicit. The recorder is the designated
 //! dropper in the pipeline (bounded queue + `try_send`), and every drop is

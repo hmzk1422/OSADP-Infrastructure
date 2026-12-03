@@ -1,10 +1,10 @@
 # Canonical OFMR strategy settings shared by research Python and UETS Rust.
 micro_barrier_secs: 1
-timeframe_barrier_secs: 300
+timeframe_barrier_secs: 3000
 lookahead_seconds: 6000
 embargo_seconds: 6000
-barrier_multiplier: 0.3
-rr_ratio: 10
+barrier_multiplier: 0.3 # stop = bar_vol_std * barrier_multiplier
+rr_ratio: 10 # target = stop * rr_ratio
 rsi_filter_threshold: 30
 enable_rsi_accel_filter: false
 trade_direction_is_long: true
@@ -26,8 +26,6 @@ score_barrier_as_rr: false
 require_fold_coverage: false
 one_candidate_per_bar: false
 rsi_filter_column: rsi_2
-stop_loss_bps: 5
-take_profit_bps: 5
 rsi_14_window: 14
 rsi_2_window: 2
 sma_14_window: 14

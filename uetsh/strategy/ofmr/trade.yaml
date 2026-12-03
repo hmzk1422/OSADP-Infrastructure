@@ -1,7 +1,7 @@
 # Strategy bundle marker: OFMR; feature entry: feature.rs; decision entry: strategy.rs.
-# When true, use uetsc/strategy/ofmr/trade.yaml for strategy values.
-# When false, use this file's model/feature/trade values.
-preset: true
+# Use the migrated UETS strategy values below. The research preset remains
+# available in uetsc/strategy/ofmr/trade.yaml for research runs.
+preset: false
 model:
   path: uetsh/models/ofmr/trader.txt
   threshold: 0.25
@@ -24,11 +24,9 @@ feature:
 trade:
   max_position_usd: 10000.0
   min_order_size: 0.001
-  stop_loss_bps: 5.0
-  take_profit_bps: 5.0
-  barrier_multiplier: 0.3
-  rr_ratio: 10.0
-  max_hold_seconds: 300
+  barrier_multiplier: 0.3 # stop = bar_vol_std * barrier_multiplier
+  rr_ratio: 10.0 # target = stop * rr_ratio
+  max_hold_seconds: 3000
   label_horizon_seconds: 6000
   embargo_seconds: 6000
   lockout_seconds: 10.0

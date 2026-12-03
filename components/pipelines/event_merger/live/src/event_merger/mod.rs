@@ -7,15 +7,15 @@
 //! [`crate::matched`] for the timeframe reconstruction that sits on top.
 
 pub mod book;
-pub mod csv;
 pub mod event;
 pub mod merger;
 pub mod reorder;
 pub mod row;
 pub mod state;
+pub mod jsonl;
 
 pub use book::{price_to_tick, tick_to_price, LobBook, PriceTick};
-pub use csv::{header_line, CsvError, CsvRecorder};
+pub use jsonl::{JsonlError, JsonlRecorder};
 pub use event::{BookSnapshot, BookUpdate, DiffFrame, MarketEvent, Source, Trade};
 pub use merger::{CanonicalRow, Merger, Outcome};
 pub use reorder::ReorderBuffer;

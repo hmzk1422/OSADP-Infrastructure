@@ -176,7 +176,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             serve(
                 server_path.to_str().expect("UTF-8 test path"),
-                |event| match event {
+                |event: WorkerEvent<'_>| match event {
                     WorkerEvent::Heartbeat => Ok(()),
                     WorkerEvent::Frame(frame) => {
                         sender.send(frame.to_vec()).expect("send frame to test");

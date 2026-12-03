@@ -38,8 +38,6 @@
     "one_candidate_per_bar": false,
 
     "rsi_filter_column": "rsi_2",
-    "stop_loss_bps": 5,
-    "take_profit_bps": 5,
 
     "rsi_14_window": 14,
     "rsi_2_window": 2,

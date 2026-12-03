@@ -28,22 +28,31 @@ WATCHDOG_LOG="${LOG_DIR}/watchdog.log"
 RUN_LOG="${LOG_DIR}/watchdog-run.log"
 RUN_PID_FILE="${RUN_DIR}/uets.pid"
 LOCK_FILE="${RUN_DIR}/watchdog.lock"
-MAX_CONSECUTIVE_FAILURES="${UETS_MAX_RESTARTS:-5}"
+MAX_CONSECUTIVE_FAILURES="${UETS_MAX_RESTARTS:-0}"
 RESTART_DELAY="${UETS_RESTART_DELAY_SECONDS:-5}"
+MAX_RESTART_DELAY="${UETS_MAX_RESTART_DELAY_SECONDS:-300}"
 STABLE_SECONDS="${UETS_STABLE_SECONDS:-3600}"
 consecutive_failures=0
+restart_delay="${RESTART_DELAY}"
 current_pid=""
+current_pgid=""
 
-for setting in MAX_CONSECUTIVE_FAILURES RESTART_DELAY STABLE_SECONDS; do
+for setting in MAX_CONSECUTIVE_FAILURES RESTART_DELAY MAX_RESTART_DELAY STABLE_SECONDS; do
     value="${!setting}"
-    if [[ ! "${value}" =~ ^[0-9]+$ ]] || (( value < 1 )); then
-        echo "${setting} must be a positive integer" >&2
+    minimum=1
+    [[ "${setting}" == MAX_CONSECUTIVE_FAILURES ]] && minimum=0
+    if [[ ! "${value}" =~ ^[0-9]+$ ]] || (( value < minimum )); then
+        echo "${setting} must be a non-negative integer (restart limit) or positive integer" >&2
         exit 2
     fi
 done
 
 command -v flock >/dev/null || {
     echo "flock is required to prevent duplicate UETS watchdogs." >&2
+    exit 1
+}
+command -v setsid >/dev/null || {
+    echo "setsid is required to isolate UETS and its worker processes." >&2
     exit 1
 }
 exec 8>"${LOCK_FILE}"
@@ -57,6 +66,23 @@ log() {
     printf '[%s] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "${message}" | tee -a "${WATCHDOG_LOG}" >&2
 }
 
+stop_runner_group() {
+    [[ "${current_pgid}" =~ ^[0-9]+$ ]] || return 0
+    local watchdog_pgid
+    watchdog_pgid="$(awk '{print $5}' "/proc/$$/stat" 2>/dev/null || true)"
+    if [[ "${current_pgid}" == "${watchdog_pgid}" ]]; then
+        log "refusing to signal watchdog process group ${current_pgid}"
+        return 1
+    fi
+    kill -0 -- "-${current_pgid}" 2>/dev/null || return 0
+    kill -TERM -- "-${current_pgid}" 2>/dev/null || true
+    for _ in {1..20}; do
+        kill -0 -- "-${current_pgid}" 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -KILL -- "-${current_pgid}" 2>/dev/null || true
+}
+
 oom_kill_count() {
     local events_file="${UETS_CGROUP_MEMORY_EVENTS:-/sys/fs/cgroup/memory.events}"
     if [[ -r "${events_file}" ]]; then
@@ -67,8 +93,8 @@ oom_kill_count() {
 }
 
 cleanup() {
-    if [[ -n "${current_pid}" ]] && kill -0 "${current_pid}" 2>/dev/null; then
-        kill -TERM "${current_pid}" 2>/dev/null || true
+    if [[ -n "${current_pid}" ]]; then
+        stop_runner_group || true
         wait "${current_pid}" 2>/dev/null || true
     fi
     rm -f -- "${RUN_PID_FILE}"
@@ -82,16 +108,32 @@ while true; do
     oom_before="$(oom_kill_count)"
     log "starting ${UETS_BIN} run --reuse-rocksdb $*"
 
-    "${UETS_BIN}" run --reuse-rocksdb "$@" \
+    setsid "${UETS_BIN}" run --reuse-rocksdb "$@" \
         <&0 2> >(tee -a "${RUN_LOG}" >&2) &
     current_pid=$!
+    for _ in {1..50}; do
+        current_pgid="$(awk '{print $5}' "/proc/${current_pid}/stat" 2>/dev/null || true)"
+        [[ "${current_pgid}" == "${current_pid}" ]] && break
+        [[ -r "/proc/${current_pid}/stat" ]] || break
+        sleep 0.02
+    done
+    if [[ ! "${current_pgid}" =~ ^[0-9]+$ || "${current_pgid}" != "${current_pid}" ]]; then
+        log "could not isolate UETS process group (pid=${current_pid} pgid=${current_pgid:-unknown}); refusing to run without child cleanup"
+        kill -TERM "${current_pid}" 2>/dev/null || true
+        wait "${current_pid}" 2>/dev/null || true
+        current_pid=""
+        current_pgid=""
+        exit 1
+    fi
     printf '%s\n' "${current_pid}" >"${RUN_PID_FILE}"
     if wait "${current_pid}"; then
         status=0
     else
         status=$?
     fi
+    stop_runner_group || true
     current_pid=""
+    current_pgid=""
     rm -f -- "${RUN_PID_FILE}"
 
     finished_at="$(date +%s)"
@@ -99,6 +141,7 @@ while true; do
     oom_after="$(oom_kill_count)"
     if (( runtime_seconds >= STABLE_SECONDS )); then
         consecutive_failures=0
+        restart_delay="${RESTART_DELAY}"
     fi
 
     if (( status == 0 )); then
@@ -117,9 +160,14 @@ while true; do
     fi
     log "unexpected UETS exit ${cause}; runtime_seconds=${runtime_seconds} consecutive_failures=${consecutive_failures}; restarting with the same RocksDB session"
 
-    if (( consecutive_failures >= MAX_CONSECUTIVE_FAILURES )); then
+    if (( MAX_CONSECUTIVE_FAILURES > 0 && consecutive_failures >= MAX_CONSECUTIVE_FAILURES )); then
         log "restart limit reached; stopping to avoid an uncontrolled crash loop"
         exit "${status}"
     fi
-    sleep "${RESTART_DELAY}"
+    log "retrying same session after ${restart_delay}s"
+    sleep "${restart_delay}"
+    restart_delay=$((restart_delay * 2))
+    if (( restart_delay > MAX_RESTART_DELAY )); then
+        restart_delay="${MAX_RESTART_DELAY}"
+    fi
 done

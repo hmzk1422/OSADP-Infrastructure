@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from uetsh.playback import (
+from components.pipelines.uets_trades.src.playback_online import (
     CPCVRunner,
     LazyOnlineDataLoader,
     MonteCarloRunner,
@@ -208,7 +208,7 @@ class TestPlaybackEngine(unittest.TestCase):
     def test_purged_walk_forward_n_chunks(self):
         """PWF with CHD dates, mocked hourly download (no API key needed)."""
         from unittest.mock import patch
-        from uetsh.playback.lazy_loader import CryptoHFTBarStream
+        from components.pipelines.uets_trades.src.playback_online.lazy_loader import CryptoHFTBarStream
 
         start_date = "2025-07-01"
         end_date = "2025-07-02"
@@ -219,7 +219,7 @@ class TestPlaybackEngine(unittest.TestCase):
         for i in range(1000):
             ts = start_ms + i * 60_000
             price = 100.0 + i * 0.01
-            from uetsh.playback.lazy_loader import MarketBar
+            from components.pipelines.uets_trades.src.playback_online.lazy_loader import MarketBar
             fake_bars.append(
                 MarketBar(timestamp_ms=ts, price=price, bid=price - 0.005, ask=price + 0.005)
             )
@@ -313,7 +313,7 @@ class TestCryptoHFTStreaming(unittest.TestCase):
     """
 
     def _make_bars(self, start_ms: int, count: int, price_base: float = 100.0):
-        from uetsh.playback.lazy_loader import MarketBar
+        from components.pipelines.uets_trades.src.playback_online.lazy_loader import MarketBar
 
         bars = []
         for i in range(count):
@@ -328,6 +328,67 @@ class TestCryptoHFTStreaming(unittest.TestCase):
                 )
             )
         return bars
+
+    def test_hour_download_streams_parquet_batches_into_canonical_lob_rows(self):
+        import io
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        import zstandard as zstd
+        from unittest.mock import patch
+        from components.pipelines.uets_trades.src.playback_online.lazy_loader import CryptoHFTBarStream
+
+        timestamp_ms = 1_751_245_200_083
+        rows = [
+            (timestamp_ms, "bid", str(100.0 - level), str(float(level)))
+            for level in range(1, 21)
+        ] + [
+            (timestamp_ms, "ask", str(101.0 + level), str(float(level)))
+            for level in range(1, 21)
+        ]
+        table = pa.table({
+            "event_time": pa.array([row[0] for row in rows], type=pa.int64()),
+            "side": pa.array([row[1] for row in rows]),
+            "price": pa.array([row[2] for row in rows]),
+            "quantity": pa.array([row[3] for row in rows]),
+        })
+        parquet_bytes = io.BytesIO()
+        pq.write_table(table, parquet_bytes)
+        compressed = zstd.ZstdCompressor().compress(parquet_bytes.getvalue())
+
+        class Response:
+            status_code = 200
+            headers = {}
+
+            def iter_content(self, chunk_size):
+                for offset in range(0, len(compressed), 31):
+                    yield compressed[offset:offset + 31]
+
+            def raise_for_status(self):
+                return None
+
+            def close(self):
+                return None
+
+        stream = CryptoHFTBarStream(
+            "BTCUSDT", start_date="2025-07-01", end_date="2025-07-02",
+            api_key="unit-test-only", batch_size=5,
+        )
+        stream.set_range(timestamp_ms, timestamp_ms + 1_000)
+        with patch("requests.get", return_value=Response()):
+            bars = list(stream._download_hour("2025-07-01", 0))
+
+        self.assertEqual(len(bars), 1)
+        row = bars[0].event_merger_row
+        self.assertIsNotNone(row)
+        self.assertEqual(len(row), 128)
+        self.assertEqual(row["event_type"], "LOB")
+        self.assertEqual(row["event_sequence"], timestamp_ms)
+        self.assertEqual(row["agg__price"], None)
+        print(
+            "STREAMING_CHD_PROOF compressed_bytes=%d parquet_rows=40 "
+            "arrow_batch_size=1024 emitted_lob_rows=1 fields=%d event_sequence=%d"
+            % (len(compressed), len(row), row["event_sequence"])
+        )
 
     def test_method_configs_are_system_scoped_and_multi_strategy_multi_symbol(self):
         config_root = ROOT / "uetsh" / "config"
@@ -353,7 +414,7 @@ class TestCryptoHFTStreaming(unittest.TestCase):
         chunk 1=2000, chunk 2=2000, chunk 3=1000+1000 (interrupt+reload),
         chunk 4=2000, chunk 5=1000(partial).  No bar dropped or duplicated.
         """
-        from uetsh.playback.lazy_loader import CryptoHFTBarStream
+        from components.pipelines.uets_trades.src.playback_online.lazy_loader import CryptoHFTBarStream
 
         stream = CryptoHFTBarStream(
             symbol="ETHUSDT",
@@ -402,6 +463,50 @@ class TestCryptoHFTStreaming(unittest.TestCase):
         self.assertEqual(ts[0], start_ms)
         self.assertLess(ts[-1], end_ms)
 
+    def test_pwf_chunk_crosses_5000_bar_batch_without_loss_or_growth(self):
+        """The 2k/2k/2k/1k PWF chunks cross a 5k loader boundary exactly once."""
+        from components.pipelines.uets_trades.src.playback_online.lazy_loader import CryptoHFTBarStream, MarketBar
+
+        start_ms = int(datetime.datetime(2025, 7, 1, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+        end_ms = start_ms + 86_400_000
+        loaded = []
+        stream = CryptoHFTBarStream(
+            symbol="BTCUSDT", start_date="2025-07-01", end_date="2025-07-02",
+            batch_size=5_000, api_key="test-only",
+            on_batch_loaded=lambda number, count, total: loaded.append((number, count, total)),
+        )
+        stream.set_range(start_ms, end_ms)
+
+        def fake_hour(day, hour):
+            hour_ms = int(datetime.datetime.fromisoformat(
+                f"{day}T{hour:02d}:00:00+00:00"
+            ).timestamp() * 1000)
+            count = 5_000 if hour == 0 else 2_000 if hour == 1 else 0
+            return [
+                MarketBar(hour_ms + index, 100.0 + index * 1e-6,
+                          99.99 + index * 1e-6, 100.01 + index * 1e-6)
+                for index in range(count)
+            ]
+
+        stream._download_hour = fake_hour
+        runner = PurgedWalkForwardRunner(
+            symbol="BTCUSDT", start_date="2025-07-01", end_date="2025-07-02",
+            chunk_size=2_000, batch_size=5_000, bar_seconds=1.0,
+            fee_bps=0.0, starting_capital=10_000.0, source="cryptohftdata",
+            live_display=False, stream=stream, strategy="momentum",
+        )
+        _, chunks = runner.run()
+        chunk_counts = [chunk.bars_processed for chunk in chunks]
+        self.assertEqual(chunk_counts, [2_000, 2_000, 2_000, 1_000])
+        self.assertEqual(loaded, [(1, 5_000, 5_000), (2, 2_000, 7_000)])
+        self.assertEqual(stream.total_loaded(), 7_000)
+        self.assertLessEqual(stream._peak_buffer_bars, 5_000)
+        print(
+            "LAZY_BOUNDARY_PROOF batches=[5000,2000] "
+            "chunk_bars=[2000,2000,2000,1000] unique_bars=7000 "
+            f"peak_buffer={stream._peak_buffer_bars}"
+        )
+
     def test_eth_17_month_pwf_processes_every_mock_hour_with_bounded_buffer(self):
         """Exercise the whole available CHD date span without staging history.
 
@@ -409,8 +514,8 @@ class TestCryptoHFTStreaming(unittest.TestCase):
         execution, exact coverage, and memory bounds; it is not a real-data run.
         """
         from unittest.mock import patch
-        from uetsh.playback.lazy_loader import CryptoHFTBarStream, MarketBar
-        from uetsh.playback.purged_walk_forward import PurgedWalkForwardRunner
+        from components.pipelines.uets_trades.src.playback_online.lazy_loader import CryptoHFTBarStream, MarketBar
+        from components.pipelines.uets_trades.src.playback_online.purged_walk_forward import PurgedWalkForwardRunner
 
         start_date = "2025-06-28"
         end_date = "2026-12-01"
@@ -467,7 +572,7 @@ class TestCryptoHFTStreaming(unittest.TestCase):
         start_ms = int(datetime.datetime(2025, 7, 1, tzinfo=datetime.timezone.utc).timestamp() * 1000)
 
         def make_stream(override_future_price=None):
-            from uetsh.playback.lazy_loader import CryptoHFTBarStream
+            from components.pipelines.uets_trades.src.playback_online.lazy_loader import CryptoHFTBarStream
             stream = CryptoHFTBarStream(
                 symbol="BTCUSDT",
                 start_date=base_date,
@@ -578,7 +683,7 @@ class TestCryptoHFTStreaming(unittest.TestCase):
           * Symbol is ETHUSDT (not BTCUSDT)
           * download_summary records real CHD URLs and byte counts
         """
-        from uetsh.playback.lazy_loader import CryptoHFTBarStream
+        from components.pipelines.uets_trades.src.playback_online.lazy_loader import CryptoHFTBarStream
 
         stream = CryptoHFTBarStream(
             symbol="ETHUSDT",

@@ -8,11 +8,11 @@
 //!              +-----------------+-----------------+
 //!              |                 |                 |
 //!    sockets/strategies/   recorder.rs        health socket
-//!    strategyN.sock        (CSV now,            (latency/
+//!    strategyN.sock        (JSONL capture,      (latency/
 //!                           RocksDB later)      resources)
 //! ```
 //!
-//! Today the `record` path writes CSVs directly; this module is the socket
+//! The `record` path writes canonical JSONL directly; this module is the socket
 //! scaffolding that lets strategies attach without touching that path.
 //! Everything here is `#[cfg(unix)]`-gated: Unix-domain sockets do not exist
 //! on Windows, and the crate must keep building on the win32 dev machine.

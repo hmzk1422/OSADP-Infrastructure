@@ -63,12 +63,6 @@ pub struct TradeSettings {
     pub rsi_filter_threshold: f64,
     pub min_barrier_pct: f64,
     pub max_barrier_pct: f64,
-    /// Fixed stop-loss width, in basis points of entry price (mirrors
-    /// `config.py` `STOP_LOSS_BPS` / `uetsc/strategy/ofmr/trade.yaml`).
-    pub stop_loss_bps: f64,
-    /// Fixed take-profit width, in basis points of entry price (mirrors
-    /// `config.py` `TAKE_PROFIT_BPS` / `uetsc/strategy/ofmr/trade.yaml`).
-    pub take_profit_bps: f64,
     pub barrier_multiplier: f64,
     pub rr_ratio: f64,
 }
@@ -92,8 +86,6 @@ struct ResearchSettings {
     rsi_filter_threshold: Option<f64>,
     min_barrier_pct: Option<f64>,
     max_barrier_pct: Option<f64>,
-    stop_loss_bps: Option<f64>,
-    take_profit_bps: Option<f64>,
     rsi_14_window: Option<usize>,
     rsi_2_window: Option<usize>,
     sma_14_window: Option<usize>,
@@ -142,8 +134,6 @@ impl ResearchSettings {
         );
         assign!(self.min_barrier_pct, settings.trade.min_barrier_pct);
         assign!(self.max_barrier_pct, settings.trade.max_barrier_pct);
-        assign!(self.stop_loss_bps, settings.trade.stop_loss_bps);
-        assign!(self.take_profit_bps, settings.trade.take_profit_bps);
         assign!(self.rsi_14_window, settings.feature.rsi_14_window);
         assign!(self.rsi_2_window, settings.feature.rsi_2_window);
         assign!(self.sma_14_window, settings.feature.sma_14_window);
@@ -204,8 +194,6 @@ impl Default for TradeSettings {
             rsi_filter_threshold: 30.0,
             min_barrier_pct: 0.00015,
             max_barrier_pct: 0.05,
-            stop_loss_bps: 5.0,
-            take_profit_bps: 5.0,
             barrier_multiplier: 0.3,
             rr_ratio: 10.0,
         }
@@ -372,12 +360,6 @@ impl Settings {
         if !self.trade.rr_ratio.is_finite() || self.trade.rr_ratio <= 0.0 {
             return Err("trade.rr_ratio must be positive and finite".into());
         }
-        if !self.trade.stop_loss_bps.is_finite() || self.trade.stop_loss_bps <= 0.0 {
-            return Err("trade.stop_loss_bps must be positive and finite".into());
-        }
-        if !self.trade.take_profit_bps.is_finite() || self.trade.take_profit_bps <= 0.0 {
-            return Err("trade.take_profit_bps must be positive and finite".into());
-        }
         if !self.trade.lockout_seconds.is_finite() || self.trade.lockout_seconds < 0.0 {
             return Err("trade.lockout_seconds must be finite and >= 0".into());
         }
@@ -409,17 +391,12 @@ mod tests {
 
     #[test]
     fn ofmr_yaml_contains_loadable_settings() {
-        let mut settings: Settings = serde_yaml::from_str(include_str!("../trade.yaml")).unwrap();
-        assert!(settings.preset);
-        let research: ResearchSettings =
-            serde_yaml::from_str(include_str!("../../../../uetsc/strategy/ofmr/trade.yaml"))
-                .unwrap();
-        let expected_lockout = research.lockout_seconds.unwrap();
-        research.apply(&mut settings);
+        let settings: Settings = serde_yaml::from_str(include_str!("../trade.yaml")).unwrap();
+        assert!(!settings.preset);
         settings.validate().unwrap();
-        assert_eq!(settings.model.threshold, 0.2);
-        assert_eq!(settings.trade.max_position_usd, 100.0);
-        assert_eq!(settings.trade.lockout_seconds, expected_lockout);
+        assert_eq!(settings.model.threshold, 0.25);
+        assert_eq!(settings.trade.max_position_usd, 10_000.0);
+        assert_eq!(settings.trade.lockout_seconds, 10.0);
         assert_eq!(settings.trade.barrier_multiplier, 0.3);
         assert_eq!(settings.feature.ltf_timeframe_secs, 1);
     }
@@ -472,6 +449,12 @@ trade:
         let settings: Settings = serde_yaml::from_str("preset: true").unwrap();
         assert!(settings.preset);
         assert!(serde_yaml::from_str::<Settings>("original: true").is_err());
+    }
+
+    #[test]
+    fn rejects_legacy_fixed_bps_barriers() {
+        let yaml = "trade:\n  stop_loss_bps: 5\n  take_profit_bps: 5\n";
+        assert!(serde_yaml::from_str::<Settings>(yaml).is_err());
     }
 
     #[test]

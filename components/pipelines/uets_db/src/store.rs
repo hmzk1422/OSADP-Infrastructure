@@ -103,6 +103,17 @@ pub enum DbError {
     Injected,
 }
 
+fn decode_telemetry_record(value: &[u8]) -> Result<TelemetryRecord, DbError> {
+    match bincode::deserialize::<TelemetryRecord>(value) {
+        Ok(record) => Ok(record),
+        Err(current_error) => {
+            let legacy: LegacyTelemetryRecord = bincode::deserialize(value)
+                .map_err(|_| DbError::Serialization(current_error.to_string()))?;
+            Ok(legacy.into())
+        }
+    }
+}
+
 /// The database store. Wraps a single RocksDB instance with logical namespaces.
 pub struct UetsDb {
     db: Arc<DB>,
@@ -332,9 +343,8 @@ impl UetsDb {
         }
     }
 
-    /// Copy the state a restarted worker needs from the previous day's database
-    /// into this (new) day's database: runtime recovery state, session metadata,
-    /// and the newest trade and portfolio record (with their index entries).
+    /// Copy the state a restarted worker needs into the new day's portfolio
+    /// database. Trade records remain in the day on which they were executed.
     ///
     /// Called by the single writer thread at the daily swap, after the last write
     /// to `previous`, so the new day is self-contained and the previous day can be
@@ -350,14 +360,6 @@ impl UetsDb {
             self.metadata.apply_batch(metadata)?;
         }
 
-        if let Some((key, value)) = previous.newest_primary_record(&previous.trades, "trades|")? {
-            let record: TradeRecord = bincode::deserialize(value.as_slice())
-                .map_err(|e| DbError::Serialization(e.to_string()))?;
-            let mut batch = DbBatch::default();
-            batch.insert(Self::trade_index_key(&record), key.clone());
-            batch.insert(key, value);
-            self.trades.apply_batch(batch)?;
-        }
         if let Some((key, value)) =
             previous.newest_primary_record(&previous.portfolio, "portfolio|")?
         {
@@ -509,15 +511,17 @@ impl UetsDb {
             if !key.starts_with(prefix.as_bytes()) {
                 break;
             }
-            let record = match bincode::deserialize(value.as_ref()) {
-                Ok(record) => record,
-                Err(current_error) => {
-                    let legacy: LegacyTelemetryRecord = bincode::deserialize(value.as_ref())
-                        .map_err(|_| DbError::Serialization(current_error.to_string()))?;
-                    legacy.into()
-                }
-            };
-            records.push(record);
+            records.push(decode_telemetry_record(value.as_ref())?);
+        }
+        Ok(records)
+    }
+
+    /// Read all telemetry snapshots, regardless of session.
+    pub fn query_all_telemetry(&self) -> Result<Vec<TelemetryRecord>, DbError> {
+        let mut records = Vec::new();
+        for result in self.telemetry.iter() {
+            let (_, value) = result?;
+            records.push(decode_telemetry_record(value.as_ref())?);
         }
         Ok(records)
     }
@@ -564,6 +568,26 @@ impl UetsDb {
             self.portfolio.apply_batch(batch)?;
         }
 
+        Ok(())
+    }
+
+    /// Replace all trade records atomically while preserving their indexes.
+    pub fn replace_trades(&self, trades: &[TradeRecord]) -> Result<(), DbError> {
+        self.ensure_writable()?;
+        let mut batch = WriteBatch::default();
+        for result in self.trades.iter() {
+            let (key, _) = result?;
+            batch.delete(self.trades.key(key));
+        }
+        for record in trades {
+            let key = Self::trade_key(record);
+            let encoded =
+                bincode::serialize(record).map_err(|e| DbError::Serialization(e.to_string()))?;
+            let index_key = Self::trade_index_key(record);
+            batch.put(self.trades.key(key.clone()), encoded);
+            batch.put(self.trades.key(index_key), self.trades.key(key));
+        }
+        self.db.write(batch)?;
         Ok(())
     }
 
@@ -942,22 +966,22 @@ mod tests {
     }
 
     #[test]
-    fn carry_forward_copies_recovery_state_session_and_newest_records() {
+    fn carry_forward_copies_recovery_state_and_latest_portfolio_but_not_trades() {
         let (old_path, new_path) = (temp_db_path(), temp_db_path());
         let old = UetsDb::open(&old_path).unwrap();
         let new = UetsDb::open(&new_path).unwrap();
 
         old.create_session("session_1").unwrap();
         old.write_runtime_state("ofmr", b"open long 1.5").unwrap();
-        let newest_trade = sample_trade();
-        let mut older_trade = sample_trade();
-        older_trade.event_time = newest_trade.event_time - chrono::Duration::seconds(10);
-        old.write_trade(&older_trade).unwrap();
-        old.write_trade(&newest_trade).unwrap();
+        let trade = sample_trade();
+        old.write_trade(&trade).unwrap();
         let newest_ts = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
-        old.write_portfolio(&sample_portfolio_at(newest_ts - chrono::Duration::seconds(5)))
+        old.write_portfolio(&sample_portfolio_at(
+            newest_ts - chrono::Duration::seconds(5),
+        ))
+        .unwrap();
+        old.write_portfolio(&sample_portfolio_at(newest_ts))
             .unwrap();
-        old.write_portfolio(&sample_portfolio_at(newest_ts)).unwrap();
 
         new.carry_state_forward_from(&old).unwrap();
 
@@ -967,14 +991,16 @@ mod tests {
         );
         assert!(new.get_session("session_1").unwrap().is_some());
         let filter = QueryFilter::new().session("session_1");
-        let trades = new.query_trades(&filter).unwrap();
-        assert_eq!(trades.len(), 1, "only the newest trade is carried");
-        assert_eq!(trades[0].event_time, newest_trade.event_time);
+        assert!(new.query_trades(&filter).unwrap().is_empty());
         let portfolios = new.query_portfolio(&filter).unwrap();
-        assert_eq!(portfolios.len(), 1, "only the newest portfolio record is carried");
+        assert_eq!(
+            portfolios.len(),
+            1,
+            "only the newest portfolio record is carried"
+        );
         assert_eq!(portfolios[0].timestamp, newest_ts);
         // The previous day is left untouched.
-        assert_eq!(old.query_trades(&filter).unwrap().len(), 2);
+        assert_eq!(old.query_trades(&filter).unwrap().len(), 1);
 
         // An empty previous day carries nothing and does not fail.
         let empty_path = temp_db_path();

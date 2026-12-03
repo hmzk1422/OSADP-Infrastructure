@@ -6,19 +6,17 @@
 //! to see each frame exactly as it arrived:
 //!
 //! ```text
-//! timestamp,update_type,agg__price,...,lob__bid_p1,...,lob__ask_q5
-//! 1751245200083,aggTrades,108665.6,...,NaN,...,NaN
-//! 1751245200094,orderbook,NaN,...,108663.2,...,108666.0
+//! {"timestamp":1751245200083,"update_type":"aggTrades","agg":{...},"lob":null}
+//! {"timestamp":1751245200094,"update_type":"orderbook","agg":null,"lob":{...}}
 //! ```
 //!
 //! | column group | filled when | otherwise |
 //! |--------------|-------------|-----------|
-//! | `agg__*` | `update_type = aggTrades` | `NaN` |
-//! | `lob__*` | `update_type = orderbook` | `NaN` |
+//! | `agg` | `update_type = aggTrades` | `null` |
+//! | `lob` | `update_type = orderbook` | `null` |
 //!
 //! `update_type` is therefore the discriminator: a row belongs to exactly one
-//! stream, and the other stream's columns are `NaN` — the CSV spelling a
-//! reader like pandas already treats as missing. "Latest info available"
+//! stream, and the other stream's object is `null`. "Latest info available"
 //! means a row carries that stream's *latest* frame and nothing back-filled
 //! from the other one.
 //!
@@ -27,7 +25,7 @@
 //! ```
 //!
 //! runs both streams (`@aggTrade` + `@depth20@100ms`), prints each row, and
-//! appends them to `out/live/<symbol>_diag_<epoch>.csv`.
+//! appends them to `out/live/<symbol>_diag_<epoch>.jsonl`.
 
 use std::io::{self, Write};
 use std::sync::mpsc::{self, Sender};
@@ -179,95 +177,46 @@ impl DiagnosticRow {
     }
 }
 
-/// The literal written into a cell whose data does not exist on this row —
-/// the CSV spelling readers (pandas included) already treat as missing.
-const NAN: &str = "NaN";
-
-/// The full CSV header, in column order.
-pub fn csv_header() -> String {
-    let mut columns = vec![
-        "timestamp".to_string(),
-        "update_type".to_string(),
-        "agg__price".to_string(),
-        "agg__quantity".to_string(),
-        "agg__side".to_string(),
-        "agg__trade_id".to_string(),
-        "agg__event_time_ms".to_string(),
-        "agg__transact_time_ms".to_string(),
-        "lob__update_id".to_string(),
-        "lob__event_time_ms".to_string(),
-    ];
-    for level in 1..=BOOK_LEVELS {
-        columns.push(format!("lob__bid_p{level}"));
-        columns.push(format!("lob__bid_q{level}"));
-        columns.push(format!("lob__ask_p{level}"));
-        columns.push(format!("lob__ask_q{level}"));
-    }
-    columns.join(",")
-}
-
-fn cell(value: Option<u64>) -> String {
-    value.map_or_else(|| NAN.to_string(), |v| v.to_string())
-}
-
 impl DiagnosticRow {
-    /// One CSV line: this row's own stream filled, the other stream `NaN`.
-    pub fn to_csv(&self) -> String {
-        let mut cells = vec![
-            self.timestamp.to_string(),
-            self.update_type.as_str().to_string(),
-        ];
-        match &self.agg {
-            Some(agg) => {
-                cells.push(format!("{}", agg.price));
-                cells.push(format!("{}", agg.quantity));
-                cells.push(agg.side.to_string());
-                cells.push(cell(agg.trade_id));
-                cells.push(cell(agg.event_time_ms));
-                cells.push(cell(agg.transact_time_ms));
-            }
-            None => cells.extend(vec![NAN.to_string(); 6]),
-        }
-        match &self.lob {
-            Some(lob) => {
-                cells.push(cell(lob.update_id));
-                cells.push(cell(lob.event_time_ms));
-                for level in 0..BOOK_LEVELS {
-                    for side in [&lob.bids, &lob.asks] {
-                        match side.get(level) {
-                            Some((price, qty)) => {
-                                cells.push(format!("{price}"));
-                                cells.push(format!("{qty}"));
-                            }
-                            None => {
-                                cells.push(NAN.to_string());
-                                cells.push(NAN.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-            None => cells.extend(vec![NAN.to_string(); 2 + BOOK_LEVELS * 4]),
-        }
-        cells.join(",")
+    /// Structured row suitable for JSON Lines output.
+    pub fn to_json(&self) -> Value {
+        let agg = self.agg.as_ref().map(|agg| serde_json::json!({
+            "price": agg.price,
+            "quantity": agg.quantity,
+            "side": agg.side,
+            "trade_id": agg.trade_id,
+            "event_time_ms": agg.event_time_ms,
+            "transact_time_ms": agg.transact_time_ms,
+        }));
+        let lob = self.lob.as_ref().map(|lob| serde_json::json!({
+            "update_id": lob.update_id,
+            "event_time_ms": lob.event_time_ms,
+            "bids": lob.bids,
+            "asks": lob.asks,
+        }));
+        serde_json::json!({
+            "timestamp": self.timestamp,
+            "update_type": self.update_type.as_str(),
+            "agg": agg,
+            "lob": lob,
+        })
     }
 }
 
-/// Appends header + rows to a writer, flushing on demand. Generic over
+/// Appends one JSON object per line, flushing on demand. Generic over
 /// [`Write`], so the tests drive it from a `Vec<u8>` and `run` from a file.
-pub struct DiagnosticCsv<W: Write> {
+pub struct DiagnosticJsonl<W: Write> {
     inner: W,
 }
 
-impl<W: Write> DiagnosticCsv<W> {
-    /// Wrap `inner` and write the header line immediately.
-    pub fn new(mut inner: W) -> io::Result<Self> {
-        writeln!(inner, "{}", csv_header())?;
-        Ok(Self { inner })
+impl<W: Write> DiagnosticJsonl<W> {
+    pub fn new(inner: W) -> Self {
+        Self { inner }
     }
 
     pub fn write_row(&mut self, row: &DiagnosticRow) -> io::Result<()> {
-        writeln!(self.inner, "{}", row.to_csv())
+        serde_json::to_writer(&mut self.inner, &row.to_json())?;
+        self.inner.write_all(b"\n")
     }
 
     pub fn flush(&mut self) -> io::Result<()> {
@@ -339,9 +288,9 @@ pub fn run(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let path = dir.join(format!("{symbol}_diag_{epoch}.csv"));
+    let path = dir.join(format!("{symbol}_diag_{epoch}.jsonl"));
     let file = std::fs::File::create(&path)?;
-    let mut csv = DiagnosticCsv::new(io::BufWriter::new(file))?;
+    let mut jsonl = DiagnosticJsonl::new(io::BufWriter::new(file));
 
     let (tx, rx) = mpsc::channel::<String>();
     spawn_stream(
@@ -354,7 +303,7 @@ pub fn run(
     );
 
     println!("diag:    {symbol}  (aggTrades + depth20@100ms)");
-    println!("columns: {}", csv_header());
+    println!("format: one JSON object per line");
     println!("file:    {}", path.display());
     println!("stop:    Ctrl+C");
 
@@ -362,10 +311,10 @@ pub fn run(
         let Some(row) = DiagnosticRow::from_frame(&text, now_ms()) else {
             continue; // not a trade and not a book: not a diagnostic row
         };
-        let line = row.to_csv();
+        let line = row.to_json().to_string();
         println!("{line}");
-        csv.write_row(&row)?;
-        csv.flush()?;
+        jsonl.write_row(&row)?;
+        jsonl.flush()?;
     }
     Ok(path)
 }
@@ -378,27 +327,8 @@ mod tests {
     const BOOK_FRAME: &str = r#"{"lastUpdateId":1017,"bids":[["108663.20","1.500"],["108662.90","0.400"]],"asks":[["108666.00","2.000"],["108667.10","0.250"]]}"#;
     const DIFF_FRAME: &str = r#"{"e":"depthUpdate","E":1751245200094,"s":"BTCUSDT","U":57,"u":58,"b":[["108660.00","0.600"]],"a":[["108668.00","1.100"]]}"#;
 
-    fn cells(row: &DiagnosticRow) -> Vec<String> {
-        row.to_csv().split(',').map(str::to_string).collect()
-    }
-
-    fn index_of(column: &str) -> usize {
-        csv_header()
-            .split(',')
-            .position(|c| c == column)
-            .unwrap_or_else(|| panic!("no column {column}"))
-    }
-
-    fn columns_with(prefix: &str) -> Vec<String> {
-        csv_header()
-            .split(',')
-            .filter(|c| c.starts_with(prefix))
-            .map(str::to_string)
-            .collect()
-    }
-
     #[test]
-    fn an_aggtrade_row_fills_the_trade_columns_and_nans_the_book() {
+    fn aggtrade_json_row_contains_trade_and_null_book() {
         let row = DiagnosticRow::from_frame(AGG_FRAME, 1_751_245_200_500).unwrap();
         assert_eq!(row.update_type, UpdateType::AggTrades);
         let agg = row.agg.as_ref().unwrap();
@@ -409,22 +339,16 @@ mod tests {
         assert_eq!(agg.event_time_ms, Some(1_751_245_200_083));
         assert!(row.lob.is_none(), "a trade carries no book");
 
-        let row_cells = cells(&row);
-        assert_eq!(row_cells[index_of("timestamp")], "1751245200500");
-        assert_eq!(row_cells[index_of("update_type")], "aggTrades");
-        assert_eq!(row_cells[index_of("agg__price")], "108665.6");
-        assert_eq!(row_cells[index_of("agg__side")], "buy");
-        for column in columns_with("lob__") {
-            assert_eq!(
-                row_cells[index_of(&column)],
-                "NaN",
-                "{column} on an aggTrades row"
-            );
-        }
+        let value = row.to_json();
+        assert_eq!(value["timestamp"], 1_751_245_200_500u64);
+        assert_eq!(value["update_type"], "aggTrades");
+        assert_eq!(value["agg"]["price"], 108665.6);
+        assert_eq!(value["agg"]["side"], "buy");
+        assert!(value["lob"].is_null());
     }
 
     #[test]
-    fn an_orderbook_row_fills_the_book_columns_and_nans_the_trade() {
+    fn orderbook_json_row_contains_book_and_null_trade() {
         let row = DiagnosticRow::from_frame(BOOK_FRAME, 1_751_245_200_600).unwrap();
         assert_eq!(row.update_type, UpdateType::Orderbook);
         let lob = row.lob.as_ref().unwrap();
@@ -433,23 +357,12 @@ mod tests {
         assert_eq!(lob.bids[0], (108663.2, 1.5));
         assert!(row.agg.is_none(), "a book update carries no trade");
 
-        let row_cells = cells(&row);
-        assert_eq!(row_cells[index_of("update_type")], "orderbook");
-        assert_eq!(row_cells[index_of("lob__update_id")], "1017");
-        assert_eq!(row_cells[index_of("lob__bid_p1")], "108663.2");
-        assert_eq!(row_cells[index_of("lob__ask_q1")], "2");
-        assert_eq!(
-            row_cells[index_of("lob__bid_p5")],
-            "NaN",
-            "levels the frame did not carry are NaN, never 0"
-        );
-        for column in columns_with("agg__") {
-            assert_eq!(
-                row_cells[index_of(&column)],
-                "NaN",
-                "{column} on an orderbook row"
-            );
-        }
+        let value = row.to_json();
+        assert_eq!(value["update_type"], "orderbook");
+        assert_eq!(value["lob"]["update_id"], 1017);
+        assert_eq!(value["lob"]["bids"][0][0], 108663.2);
+        assert_eq!(value["lob"]["asks"][0][1], 2.0);
+        assert!(value["agg"].is_null());
     }
 
     #[test]
@@ -469,34 +382,21 @@ mod tests {
                 row.lob.is_some(),
                 "a row belongs to exactly one stream"
             );
-            let row_cells = cells(row);
-            let agg_absent = row_cells[index_of("agg__price")] == "NaN";
-            let lob_absent = row_cells[index_of("lob__bid_p1")] == "NaN";
-            assert_ne!(
-                agg_absent, lob_absent,
-                "exactly one stream's columns are NaN"
-            );
+            let value = row.to_json();
+            assert_ne!(value["agg"].is_null(), value["lob"].is_null());
         }
     }
 
     #[test]
-    fn the_header_lists_every_column_once_and_rows_match_its_width() {
-        let header = csv_header();
-        let columns: Vec<&str> = header.split(',').collect();
-        assert_eq!(columns[0], "timestamp");
-        assert_eq!(columns[1], "update_type");
-        assert_eq!(columns.iter().filter(|c| c.starts_with("agg__")).count(), 6);
-        assert_eq!(
-            columns.iter().filter(|c| c.starts_with("lob__")).count(),
-            2 + BOOK_LEVELS * 4
-        );
-        let mut dedup = columns.clone();
-        dedup.sort();
-        dedup.dedup();
-        assert_eq!(dedup.len(), columns.len(), "no duplicate column names");
+    fn each_jsonl_event_has_a_stable_structured_shape() {
         for frame in [AGG_FRAME, BOOK_FRAME, DIFF_FRAME] {
             let row = DiagnosticRow::from_frame(frame, 1).unwrap();
-            assert_eq!(row.to_csv().split(',').count(), columns.len());
+            let value = row.to_json();
+            assert_eq!(value.as_object().unwrap().len(), 4);
+            assert!(value.get("timestamp").is_some());
+            assert!(value.get("update_type").is_some());
+            assert!(value.get("agg").is_some());
+            assert!(value.get("lob").is_some());
         }
     }
 
@@ -531,29 +431,24 @@ mod tests {
     }
 
     #[test]
-    fn the_csv_writer_emits_header_then_one_row_per_event() {
+    fn the_jsonl_writer_emits_one_object_per_event_without_a_header() {
         let mut sink: Vec<u8> = Vec::new();
         {
-            let mut csv = DiagnosticCsv::new(&mut sink).unwrap();
+            let mut jsonl = DiagnosticJsonl::new(&mut sink);
             let trade = DiagnosticRow::from_frame(AGG_FRAME, 1_000).unwrap();
             let book = DiagnosticRow::from_frame(BOOK_FRAME, 1_100).unwrap();
-            csv.write_row(&trade).unwrap();
-            csv.write_row(&book).unwrap();
-            csv.flush().unwrap();
+            jsonl.write_row(&trade).unwrap();
+            jsonl.write_row(&book).unwrap();
+            jsonl.flush().unwrap();
         }
         let text = String::from_utf8(sink).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 3, "header + two rows, never merged");
-        assert_eq!(lines[0], csv_header());
-        assert!(lines[1].contains(",aggTrades,"));
-        assert!(lines[2].contains(",orderbook,"));
-        assert!(
-            lines[1].contains(",NaN"),
-            "book columns NaN on the trade row"
-        );
-        assert!(
-            lines[2].contains(",NaN"),
-            "trade columns NaN on the book row"
-        );
+        assert_eq!(lines.len(), 2, "two events, never merged");
+        let trade: Value = serde_json::from_str(lines[0]).unwrap();
+        let book: Value = serde_json::from_str(lines[1]).unwrap();
+        assert_eq!(trade["update_type"], "aggTrades");
+        assert_eq!(book["update_type"], "orderbook");
+        assert!(trade["lob"].is_null());
+        assert!(book["agg"].is_null());
     }
 }

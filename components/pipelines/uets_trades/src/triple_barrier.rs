@@ -1,10 +1,7 @@
 //! OFMR triple-barrier handling.
 //!
-//! Inspected from `uetsc/strategy/ofmr/config.py` and
-//! `uetsc/strategy/moe/outcome/triple_barrier.py`:
-//! - TP/SL widths are in bps (stop_loss_bps=5, take_profit_bps=5)
-//! - Vertical barrier = timeframe_barrier_secs (300s)
-//! - Barriers are used for BOTH training labels (Python) and live exits (Rust).
+//! Generic fixed-width triple-barrier utility. OFMR live barriers are
+//! volatility-derived from `barrier_multiplier` and `rr_ratio` instead.
 //!
 //! The barrier is attached to an entry order and monitored during the trade.
 //! On breach, an Exit intent is emitted with the exit reason.

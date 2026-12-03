@@ -4,16 +4,17 @@ mode: playback
 allow_live_trading: false
 playback:
   method: purged_walk_forward
-  source: cryptohftdata
+  source: cryptol2_remote
   strategies: [example_strategy]
   symbols: [BTCUSDT, ETHUSDT]
-  cryptohftdata:
+  bar_seconds: 300.0
+  remote_market_data:
+    root: market_data
     symbol: ETHUSDT
     start_date: "2025-06-28"
-    end_date: "2026-12-01"
-    bar_seconds: 300.0
-    chunk_size: 2000
-    batch_size: 5000
+    end_date: "2025-07-01" # exclusive
+    binance_market: um
+    download_workers: 4
+    tick_size: 0.1
     fee_bps: 4.0
     starting_capital: 10000.0
-    live_display: false

@@ -30,7 +30,20 @@ python components/commands/01_ingest.py --start-date 2025-06-30 --end-date 2025-
 
 # first time only: build the Rust binaries
 python components/commands/01_ingest.py --start-date 2025-06-30 --end-date 2025-06-30 --build
+
+# randomized OFMR walk-forward stress report (fetches missing CryptoHFTData + Binance inputs)
+python components/commands/pipelines/randomized_ofmr_pwf.py \
+  --assets BTCUSDT ETHUSDT SOLUSDT XRPUSDT --iterations 100 --seed 84
 ```
+
+The randomized OFMR command scores each asset against purged out-of-sample
+folds from the configured model catalog, then samples the asset, contiguous
+fold-block size, and number of blocks per iteration using the fixed seed. It
+writes JSON and plain-text reports under `market_data/playback/`.
+Models are reused from the fold catalogs; the command does not retrain them on
+new random dates. `--catalog-template 'build/models/{symbol}/catalog.json'`
+selects asset-specific catalogs. Set `--no-fetch-missing` to require a fully
+local cache.
 
 ---
 

@@ -49,8 +49,6 @@ def _selected_settings(uetsh_settings, research_settings):
         "rsi_filter_threshold": trade.get("rsi_filter_threshold"),
         "min_barrier_pct": trade.get("min_barrier_pct"),
         "max_barrier_pct": trade.get("max_barrier_pct"),
-        "stop_loss_bps": trade.get("stop_loss_bps"),
-        "take_profit_bps": trade.get("take_profit_bps"),
         "rsi_14_window": feature.get("rsi_14_window"),
         "rsi_2_window": feature.get("rsi_2_window"),
         "sma_14_window": feature.get("sma_14_window"),
@@ -106,8 +104,6 @@ ENABLE_RSI_ACCEL_FILTER = _get("enable_rsi_accel_filter", False)
 TRADE_DIRECTION = "long" if _get("trade_direction_is_long", True) else "short"
 
 # --- Barrier & Position ---
-STOP_LOSS_BPS = _get("stop_loss_bps", 5)
-TAKE_PROFIT_BPS = _get("take_profit_bps", 5)
 MAX_POSITION_USD = _get("max_position_usd", 100)
 MIN_ORDER_SIZE = _get("min_order_size", 0.001)
 RR_RATIO = _get("rr_ratio", 10)

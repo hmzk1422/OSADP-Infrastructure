@@ -61,8 +61,6 @@ ENABLE_RSI_ACCEL_FILTER = _get("enable_rsi_accel_filter", False)
 TRADE_DIRECTION = "long" if _get("trade_direction_is_long", True) else "short"
 
 # --- Barrier & Position ---
-STOP_LOSS_BPS = _get("stop_loss_bps", 5)
-TAKE_PROFIT_BPS = _get("take_profit_bps", 5)
 MAX_POSITION_USD = _get("max_position_usd", 100)
 MIN_ORDER_SIZE = _get("min_order_size", 0.001)
 RR_RATIO = _get("rr_ratio", 10)

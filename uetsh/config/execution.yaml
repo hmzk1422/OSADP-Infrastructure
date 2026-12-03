@@ -4,7 +4,7 @@ tickers: [] # pre-loaded strategy@asset tickers, e.g. ofmr@btcusdt, ofmr@ethusdt
 
 playback:
   method: purged_walk_forward # set via execution_pwf.yaml, execution_mc.yaml, or execution_cpcv.yaml
-  source: cryptol2_offline # local matched parquet | cryptohftdata (online lazy stream) | synthetic
+  source: cryptol2_remote # fetch Binance aggTrades + CryptoHFTData L2 automatically
   strategies: [example_strategy, ofmr]
   symbols: [BTCUSDT, ETHUSDT]
   bar_seconds: 300.0 # aggregate event prices into 5-minute bars for validation
@@ -33,5 +33,12 @@ playback:
     path_glob: market_data/matched/{symbol}/merged_*.parquet
     state_space_path: uetsc/strategy/ofmr/models/state_space_btcusdt_720files.parquet
     state_space_manifest: uetsc/strategy/ofmr/models/manifest_btcusdt_720files.json
+  remote_market_data:
+    root: market_data
+    start_date: "2025-06-28"
+    end_date: "2025-07-01" # exclusive
+    binance_market: um
+    download_workers: 4
+    tick_size: 0.1
     walk_forward:
       model_catalog: build/walkforward_models/catalog.json\n

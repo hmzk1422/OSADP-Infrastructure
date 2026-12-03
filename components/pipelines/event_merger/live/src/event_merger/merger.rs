@@ -137,11 +137,11 @@ impl Merger {
         )
     }
 
-    /// Encode a row as one CSV line into the caller's reused buffer.
+    /// Encode a row as one canonical 128-field record into the caller's buffer.
     ///
     /// Returns `None` if the field count does not match the schema, which
     /// would silently misalign every downstream column.
-    pub fn write_csv(&mut self, row: &CanonicalRow, out: &mut FieldWriter) -> Option<()> {
+    pub fn write_fields(&mut self, row: &CanonicalRow, out: &mut FieldWriter) -> Option<()> {
         self.refresh_book();
 
         let ts_ms = row.timestamp_ns / 1_000_000;

@@ -100,6 +100,21 @@ fn event_timestamp_ms(row: &FeatureRow) -> i64 {
 }
 
 #[cfg(any(unix, test))]
+fn missing_model_inputs(row: &FeatureRow) -> Vec<String> {
+    (0..15)
+        .filter_map(|index| {
+            let name = format!("Column_{index}");
+            (!row.get(&name).is_some_and(f64::is_finite)).then_some(name)
+        })
+        .collect()
+}
+
+#[cfg(any(unix, test))]
+fn active_barrier_hit(barriers: Option<ActiveBarriers>, price: f64) -> bool {
+    barriers.is_some_and(|barriers| barriers.hit(price))
+}
+
+#[cfg(any(unix, test))]
 #[derive(Deserialize, Serialize)]
 struct PersistedMarketState {
     version: u32,
@@ -408,9 +423,8 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
     } else {
         "https://fapi.binance.com/fapi/v1/ping"
     };
-    // Live RocksDB link: live_db/<session>/ofmr@<asset>/ with trades/ +
-    // portfolio/ keys. Session comes from the monitor env so every worker
-    // of one `run` shares it; standalone workers mint their own.
+    // Daily RocksDB stores are keyed by UTC day and strategy@asset; the session
+    // ID remains record metadata so dashboards can query across days.
     let session_id = std::env::var("UETS_SESSION_ID")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -472,7 +486,8 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
 
     let mut history_seed_gate = HistorySeedGate::default();
     let mut last_warmup_heartbeat = Instant::now();
-    crate::worker::socket::serve(socket_path, |event| match event {
+    let mut last_model_inputs_ready = None;
+    crate::worker::socket::serve(socket_path, |event: WorkerEvent<'_>| match event {
         WorkerEvent::Heartbeat => {
             telemetry.heartbeat(&account);
             Ok(())
@@ -494,11 +509,19 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
             let computed = features
                 .compute_features(&row)
                 .map_err(|e| format!("compute: {e}"))?;
-            let model_inputs_ready = (0..15).all(|index| {
-                computed
-                    .get(&format!("Column_{index}"))
-                    .is_some_and(f64::is_finite)
-            });
+            let missing_columns = missing_model_inputs(&computed);
+            let model_inputs_ready = missing_columns.is_empty();
+            if last_model_inputs_ready != Some(model_inputs_ready) {
+                if model_inputs_ready {
+                    eprintln!("[ofmr] model inputs ready for symbol={symbol}");
+                } else {
+                    eprintln!(
+                        "[ofmr] model inputs warming for symbol={symbol}; missing={}",
+                        missing_columns.join(", ")
+                    );
+                }
+                last_model_inputs_ready = Some(model_inputs_ready);
+            }
             let state = crate::core::strategy::MarketState {
                 features: computed,
                 position,
@@ -518,11 +541,7 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
                     &state.features,
                     &settings,
                 );
-            let evaluated_barriers = active_barriers.map(|_| {
-                let entry_price = account.portfolio.holdings().holding(symbol).avg_entry;
-                ActiveBarriers::new(entry_price, position, stop_fraction, target_fraction)
-            });
-            let barrier_hit = evaluated_barriers.is_some_and(|barriers| barriers.hit(price));
+            let barrier_hit = active_barrier_hit(active_barriers, price);
             let decision = apply_execution_policy(
                 model_decision,
                 position,
@@ -534,7 +553,7 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
                 settings.trade.max_hold_seconds,
             );
             let decision_label = if decision == Decision::Hold && !model_inputs_ready {
-                "Hold (warming up)".to_string()
+                format!("Hold (warming up: {})", missing_columns.join(", "))
             } else {
                 format!("{decision:?}")
             };
@@ -544,6 +563,11 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
                 ));
             }
             let previous_position = position;
+            let previous_holding = account.portfolio.holdings().holding(symbol);
+            let previous_entry_price =
+                (!previous_holding.is_flat()).then_some(previous_holding.avg_entry);
+            let previous_realized_pnl = account.portfolio.holdings().realized_pnl();
+            let previous_fees = account.portfolio.holdings().fees_paid();
             let bid_price = row.get("bid_price");
             let ask_price = row.get("ask_price");
             let fills_result =
@@ -606,8 +630,8 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
                 .map_err(|error| format!("serialize OFMR market recovery state: {error}"))?;
                 live_db.write_market_state(&market_state)?;
             }
-            // live_db/trades: what the strategy saw (tick + features +
-            // decision + fills), keyed by ticker/strategy/session. Fail-open.
+            // Persist only executed fills in the trade store; market-by-market
+            // decision events are not trades and would overwhelm this database.
             let event_ms = row
                 .get("event_time_ms")
                 .filter(|value| value.is_finite() && *value >= 0.0)
@@ -616,7 +640,6 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
                 .get("received_time_ms")
                 .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|value| value as u64);
-            let fills_json = fills_to_json(&fills);
             let tick_seq = live_db.next_seq();
             live_db.record_tick(
                 &row,
@@ -624,12 +647,18 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
                 event_ms,
                 recv_ms,
                 &format!("{decision:?}"),
+                &format!("{previous_position:?}"),
                 &format!("{position:?}"),
-                &fills_json,
+                &fills,
+                previous_entry_price,
+                previous_realized_pnl,
+                previous_fees,
+                account.portfolio.holdings().realized_pnl(),
+                account.portfolio.holdings().fees_paid(),
                 account.portfolio.ledger().current_equity(),
                 account.portfolio.cash(),
             );
-            // live_db/portfolio: what the GUI shows. Same seq as the tick.
+            // Daily portfolio store: dashboard snapshots span multiple days.
             live_db.record_portfolio(portfolio_snapshot(
                 &session_id,
                 symbol,
@@ -651,20 +680,6 @@ pub fn run(socket_path: &str, symbol: &str) -> Result<(), String> {
             Ok(())
         }
     })
-}
-
-#[cfg(unix)]
-fn fills_to_json(fills: &[Fill]) -> String {
-    let items: Vec<String> = fills
-        .iter()
-        .map(|f| {
-            format!(
-                "{{\"order\":\"{}\",\"symbol\":\"{}\",\"side\":\"{}\",\"qty\":{},\"price\":{},\"fee\":{}}}",
-                f.order_id, f.symbol, f.side.as_str(), f.qty, f.price, f.fee
-            )
-        })
-        .collect();
-    format!("[{}]", items.join(","))
 }
 
 #[cfg(unix)]
@@ -1308,6 +1323,31 @@ pub fn run(_socket_path: &str, _symbol: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warming_up_diagnostic_names_missing_and_non_finite_inputs() {
+        let mut features = FeatureRow::new();
+        for index in 0..15 {
+            features.insert(format!("Column_{index}"), index as f64);
+        }
+        features.insert("Column_4", f64::NAN);
+        features.insert_missing("Column_9");
+
+        assert_eq!(
+            missing_model_inputs(&features),
+            vec!["Column_4", "Column_9"]
+        );
+    }
+
+    #[test]
+    fn open_barriers_remain_anchored_to_entry_volatility() {
+        let entry_barriers = Some(ActiveBarriers::new(100.0, Position::Long, 0.01, 0.1));
+        let later_volatility_barriers = ActiveBarriers::new(100.0, Position::Long, 0.001, 0.01);
+
+        assert!(later_volatility_barriers.hit(99.5));
+        assert!(!active_barrier_hit(entry_barriers, 99.5));
+        assert!(active_barrier_hit(entry_barriers, 99.0));
+    }
 
     #[test]
     fn legacy_account_state_v1_restores_with_default_policy() {

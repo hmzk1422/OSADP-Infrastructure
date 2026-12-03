@@ -4,7 +4,7 @@
 //!
 //! | file | role |
 //! |------|------|
-//! | [`live`] | the canonical capture pipeline: streams -> reorder -> merge -> CSV rows |
+//! | [`live`] | the canonical capture pipeline: streams -> reorder -> merge -> JSONL rows |
 //! | [`diagnostic`] | one row per event, `update_type` = aggTrades/orderbook, the other stream `NaN` |
 //! | [`monitor`] | the single-symbol live frame `display.py` renders |
 //! | [`reader`] | standalone stream listeners, one per stream type |

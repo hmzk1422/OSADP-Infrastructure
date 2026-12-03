@@ -40,7 +40,7 @@ remains supported.
 
 ## Playback and parity
 
-`uetsh/playback/runner.py` runs the system-selected research method. The
+`components/pipelines/uets_trades/src/playback_online/runner.py` runs the system-selected research method. The
 `cryptohftdata` PWF source fetches one hourly ETH/BTC L2 file at a time, emits
 configured bars into a bounded batch buffer, and discards consumed batches.
 Its result summary records the requested and observed time range, bar count,

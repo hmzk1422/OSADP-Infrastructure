@@ -65,7 +65,7 @@ Real orders require credentials and `allow_live_trading: true`.
 Edit the execution configuration and restart UETS to apply changes:
 
 ```bash
-sudo nano /opt/uets/uets-linux-x86_64/uets/config/execution.yaml
+sudo nano /opt/uets/uets-linux-x86_64/uetsh/config/execution.yaml
 sudo systemctl restart uets-tmux
 ```
 
@@ -108,8 +108,10 @@ sudo systemctl restart uets-tmux
 ```
 
 Unexpected UETS failures are retried by the watchdog with `--reuse-rocksdb` to
-recover the existing session. If the watchdog or tmux supervisor itself fails,
-systemd restarts it. Watchdog logs are under `/var/lib/uets/logs/uets/`.
+recover the existing session. Each run is isolated in a process group, so
+surviving workers and feeds are stopped before a retry. If the watchdog or tmux
+supervisor itself fails, systemd restarts it. Watchdog logs are under
+`/var/lib/uets/logs/uets/`.
 
 ## 6. Update UETS
 

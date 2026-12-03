@@ -64,3 +64,4 @@ uets/out/live/
 market_data/live_db/
 sockets/
 *.pkl
+market_data/

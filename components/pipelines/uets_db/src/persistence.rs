@@ -389,7 +389,10 @@ pub fn spawn_rolling_with_clock(
     spawn_with(DbSource::Rolling { db, clock }, config)
 }
 
-fn spawn_with(source: DbSource, config: PersistenceConfig) -> (PersistenceHandle, PersistenceWorker) {
+fn spawn_with(
+    source: DbSource,
+    config: PersistenceConfig,
+) -> (PersistenceHandle, PersistenceWorker) {
     let (tx, rx) = async_channel::bounded(config.queue_capacity.max(1));
     let shared = Arc::new(Shared {
         tx: Mutex::new(Some(tx)),
@@ -718,7 +721,10 @@ mod tests {
         while handle.stats().written < 10 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(handle.stats().written >= 10, "day-1 records must be written first");
+        assert!(
+            handle.stats().written >= 10,
+            "day-1 records must be written first"
+        );
 
         TEST_CLOCK.store(after_midnight, Ordering::SeqCst);
         for i in 100..110i64 {
@@ -727,16 +733,16 @@ mod tests {
         worker.shutdown().unwrap();
 
         let filter = QueryFilter::new().session("session_1");
-        let day_one = UetsDb::open(db_path(&root, "2026-11-12", DbKind::Trades, "session_1")).unwrap();
-        let day_two = UetsDb::open(db_path(&root, "2026-11-13", DbKind::Trades, "session_1")).unwrap();
+        let day_one =
+            UetsDb::open(db_path(&root, "2026-11-12", DbKind::Trades, "session_1")).unwrap();
+        let day_two =
+            UetsDb::open(db_path(&root, "2026-11-13", DbKind::Trades, "session_1")).unwrap();
         assert_eq!(day_one.query_trades(&filter).unwrap().len(), 10);
-        // Day two = its own 10 trades + the newest day-one trade carried forward at the swap.
         let day_two_trades = day_two.query_trades(&filter).unwrap();
-        assert_eq!(day_two_trades.len(), 11);
-        let carried = sample_trade(9).event_time;
-        assert!(
-            day_two_trades.iter().any(|t| t.event_time == carried),
-            "newest day-one trade must be carried into day two"
+        assert_eq!(
+            day_two_trades.len(),
+            10,
+            "executions stay in the UTC day when they occurred"
         );
         // The previous day's database was closed by the swap, so a second open succeeded above.
 

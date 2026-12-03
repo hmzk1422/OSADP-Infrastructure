@@ -40,17 +40,13 @@ pub fn barrier_fractions_with_parameters(
     bar_vol_std: Option<f64>,
     barrier_multiplier: f64,
     reward_risk_ratio: f64,
-    stop_loss_bps: f64,
-    take_profit_bps: f64,
 ) -> (f64, f64) {
     let volatility = bar_vol_std
         .filter(|value| value.is_finite() && *value >= 0.0)
         .unwrap_or(MIN_VOLATILITY_FRACTION)
         .max(MIN_VOLATILITY_FRACTION);
-    let raw_stop = volatility * barrier_multiplier;
-    let stop = raw_stop.max(stop_loss_bps / 10_000.0);
-    let target = (raw_stop * reward_risk_ratio).min(take_profit_bps / 10_000.0);
-    (stop, target)
+    let stop = volatility * barrier_multiplier;
+    (stop, stop * reward_risk_ratio)
 }
 
 pub fn execution_barrier_fractions_from_features(
@@ -63,8 +59,6 @@ pub fn execution_barrier_fractions_from_features(
             .or_else(|| features.get("bar_volatility_1m")),
         settings.trade.barrier_multiplier,
         settings.trade.rr_ratio,
-        settings.trade.stop_loss_bps,
-        settings.trade.take_profit_bps,
     )
 }
 
@@ -750,17 +744,15 @@ mod tests {
     }
 
     #[test]
-    fn execution_barriers_apply_fixed_risk_caps_like_python() {
-        let (stop, target) = barrier_fractions_with_parameters(Some(0.002), 0.3, 10.0, 5.0, 5.0);
+    fn execution_barriers_follow_multiplier_and_reward_risk_ratio() {
+        let (stop, target) = barrier_fractions_with_parameters(Some(0.002), 0.3, 10.0);
         assert!((stop - 0.0006).abs() < 1e-12);
-        assert!((target - 0.0005).abs() < 1e-12);
+        assert!((target - 0.006).abs() < 1e-12);
     }
 
     #[test]
-    fn execution_barriers_linear_rr_when_cap_does_not_bind() {
-        // raw_stop = 0.002 * 0.3 = 0.0006. With rr=5.0 and high cap (1000 bps = 0.1),
-        // target should be raw_stop * rr = 0.003 (NOT raw_stop * rr * rr = 0.015).
-        let (stop, target) = barrier_fractions_with_parameters(Some(0.002), 0.3, 5.0, 1.0, 1000.0);
+    fn execution_target_scales_stop_once_by_reward_risk_ratio() {
+        let (stop, target) = barrier_fractions_with_parameters(Some(0.002), 0.3, 5.0);
         assert!((stop - 0.0006).abs() < 1e-12);
         assert!((target - 0.003).abs() < 1e-12);
     }
@@ -772,7 +764,7 @@ mod tests {
         let (stop, target) =
             execution_barrier_fractions_from_features(&features, &Settings::default());
         assert!((stop - 0.0006).abs() < 1e-12);
-        assert!((target - 0.0005).abs() < 1e-12);
+        assert!((target - 0.006).abs() < 1e-12);
     }
 
     #[test]
@@ -782,6 +774,6 @@ mod tests {
         let (stop, target) =
             execution_barrier_fractions_from_features(&features, &Settings::default());
         assert!((stop - 0.0006).abs() < 1e-12);
-        assert!((target - 0.0005).abs() < 1e-12);
+        assert!((target - 0.006).abs() < 1e-12);
     }
 }
