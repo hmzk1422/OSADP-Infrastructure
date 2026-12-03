@@ -10,7 +10,8 @@
 # `.sealed` marker (no writer holds its databases) and is not one of the newest
 # UETS_KEEP_RECENT_DAYS sealed days (kept so a restarted worker can recover).
 #
-# Per day: db checkpoint -> tar|zstd -> S3 upload -> storage-class check ->
+# `db seal-days` builds `trades/aggregate/` before sealing. Per day:
+# db checkpoint -> tar|zstd -> S3 upload -> storage-class check ->
 # download -> SHA-256 compare -> restore -> db verify-checkpoint -> rename to
 # .archived-<day>.<pid> -> rm -rf. The local day is only touched after EVERY
 # verification step passed. Nothing here ever talks to tmux or the running UETS.

@@ -1,0 +1,6 @@
+=== policy report ===
+enabled: False
+rows: 0
+
+(empty)
+note: policy.enabled=false in settings.yaml; evaluate_orderflow_policy is not run.

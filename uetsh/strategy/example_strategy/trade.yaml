@@ -1,0 +1,25 @@
+﻿# Live trading configuration for example strategy.
+# Set `preset: true` to mirror research settings directly from uetsc.
+preset: true
+
+strategy:
+  name: "example_strategy"
+  version: "1.0.0"
+
+feature:
+  window: 5
+
+rules:
+  feature: "dz"
+  long_above: 1.0
+  short_below: -1.0
+
+risk:
+  max_position: 1.0
+  max_position_usd: 10000.0
+  min_order_size: 0.001
+  stop_loss_pct: 0.01
+  take_profit_pct: 0.02
+  lockout_seconds: 10.0
+  max_trades_per_hour: 300
+  max_hold_seconds: 300

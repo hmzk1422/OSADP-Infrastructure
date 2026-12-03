@@ -1,0 +1,12 @@
+=== triple-barrier events ===
+events: 29
+side_cfg: htf_rsi_d2_signal
+side_counts: 0.0=3169, 1.0=379, -1.0=330
+linreg_states: 3
+metalabel: {'n_train': 878.0, 'depth': 3.0, 'take_rate': 0.487472, 'n_oos': 0.0, 'oos_take_rate': nan, 'oos_expectancy_take': nan, 'oos_expectancy_skip': nan, 'oos_expectancy_all': nan}
+tradeable_events: 0/29
+
+barrier  n
+ profit 23
+   stop  6
+note: barrier mix: profit=23, stop=6

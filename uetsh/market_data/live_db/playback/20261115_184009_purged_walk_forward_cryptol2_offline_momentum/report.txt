@@ -1,0 +1,9 @@
+Playback report: purged_walk_forward
+Strategy: momentum baseline
+Paths run: 4; rejected: 0; folds/combinations: 4
+Correlation limit: |rho| <= 0.500
+Cumulative return: -0.006584 +- [CVaR05 -0.010292, CVaR95 -0.001033]
+Average expectancy per trade: -12.577939 +- [CVaR05 -17.223002, CVaR95 -2.565642]
+MDD: 0.007822 +- [CVaR05 0.004579, CVaR95 0.010292]
+Sortino: -5.868902 +- [CVaR05 -8.084939, CVaR95 -1.296089]
+Total trades: 21

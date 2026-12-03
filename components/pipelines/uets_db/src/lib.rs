@@ -4,16 +4,20 @@
 //! schemas, serialization, CRUD operations, indexed queries, batched writes,
 //! session management, schema versioning, and recovery.
 //!
-//! Logical structure (shared store, session-aware keys):
+//! Logical structure (daily RocksDB instances, session-aware record keys):
 //! ```text
 //! live_db/
-//!   trades/     -> trade records (session, strategy, asset, time)
-//!   portfolio/  -> portfolio snapshots (session, strategy, asset, time)
+//!   YYYY-MM-DD/
+//!     telemetry/                   -> one telemetry database for the day
+//!     portfolio/<strategy@asset>/  -> per-instance recovery and snapshots
+//!     trades/aggregate/            -> all executions for the day
+//!     trades/<strategy@asset>/     -> per-instance executions
 //! ```
 //!
 //! Other components must use this API and must not open or manipulate the
 //! store directly.
 
+pub mod migration;
 pub mod partition;
 pub mod persistence;
 pub mod schema;

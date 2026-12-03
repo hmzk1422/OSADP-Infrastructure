@@ -2,8 +2,9 @@
 Description=UETS interactive monitor and crash-recovery watchdog in tmux
 After=network-online.target
 Wants=network-online.target
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# The in-service watchdog owns application retries. If the watchdog itself is
+# killed (including by a cgroup OOM), systemd must be allowed to bring it back.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

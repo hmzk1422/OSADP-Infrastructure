@@ -42,8 +42,8 @@ pub mod event_merger;
 pub mod matched;
 
 pub use event_merger::{
-    header_line, price_to_tick, schema, tick_to_price, BookSnapshot, BookUpdate, CanonicalRow,
-    CsvError, CsvRecorder, DiffFrame, FieldWriter, LobBook, MarketEvent, Merger, Outcome,
+    price_to_tick, schema, tick_to_price, BookSnapshot, BookUpdate, CanonicalRow,
+    DiffFrame, FieldWriter, JsonlError, JsonlRecorder, LobBook, MarketEvent, Merger, Outcome,
     PriceTick, ReorderBuffer, Source, State, Trade,
 };
 pub use matched::{reconstruct, Bar, Reconstructor, Sample, Timeframe};
@@ -228,7 +228,7 @@ mod tests {
                 quantity: 5.0,
             }],
         ));
-        assert!(merger.write_csv(&row, &mut writer).is_some());
+        assert!(merger.write_fields(&row, &mut writer).is_some());
     }
 
     #[test]

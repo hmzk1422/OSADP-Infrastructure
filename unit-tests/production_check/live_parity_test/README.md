@@ -20,7 +20,7 @@ cargo run --manifest-path unit-tests\production_check\live_parity_test\Cargo.tom
   --symbol BTCUSDT `
   --tag 2025-06-30 `
   --python-program python `
-  --python-arg strategy_system\strategy\ofmr\test_strategy_parity.py `
+  --python-arg uetsc\strategy\ofmr\test_strategy_parity.py `
   --rust-env OFMR_CONFIDENCE_THRESHOLD=0.2 `
   --rust-program cargo `
   --rust-arg run `
@@ -30,7 +30,7 @@ cargo run --manifest-path unit-tests\production_check\live_parity_test\Cargo.tom
   --rust-arg playback_ofmr `
   --rust-arg -- `
   --rust-arg --model `
-  --rust-arg uets\models\ofmr\trader.txt `
+  --rust-arg uetsh\models\ofmr\trader.txt `
   --feature-cols Column_0,Column_1,Column_2,Column_3,Column_4,Column_5,Column_6,Column_7,Column_8,Column_9,Column_10,Column_11,Column_12,Column_13,Column_14 `
   --trade-cols decision,position
 ```
@@ -52,8 +52,8 @@ python unit-tests\production_check\run_strategy_parity.py --strategy ofmr --data
 ```
 
 Keep the profile in `run_strategy_parity.py` aligned with each bundle under
-`uets\live_strategy\` and its Python counterpart under
-`strategy_system\strategy\`. New live bundles without a Python baseline must
+`uetsh\strategy\` and its research counterpart under `uetsc\strategy\`. New
+live bundles without a Python baseline must
 be called out explicitly rather than silently omitted from the profile.
 
 ## Separate research-artifact parity
@@ -65,11 +65,11 @@ study state space and fold models, run this from the repository root after
 `ml_state_optimized.py` has generated its artifacts:
 
 ```powershell
-.\venv\Scripts\python.exe strategy_system\strategy\ofmr\test_ml_state_optimized_parity.py
+.\venv\Scripts\python.exe uetsc\strategy\ofmr\test_ml_state_optimized_parity.py
 ```
 
 By default, the study-artifact test reads
-`strategy_system\strategy\ofmr\models\state_space_btcusdt_720files.parquet`
+`uetsc\strategy\ofmr\models\state_space_btcusdt_720files.parquet`
 and `build\walkforward_models\`. Pass `--state-space`, `--catalog`, or
 `--model-dir` to use artifacts from another study run. The two tests answer
 different questions: study features/scores and threshold signals are checked

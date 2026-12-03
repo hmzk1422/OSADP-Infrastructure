@@ -52,7 +52,7 @@ _SEARCH_SKIP = {
 def _discover_data_layer_package() -> Optional[str]:
     """Return the dotted package of a `.../data/` holding `live.py`.
 
-    E.g. `<repo>/strategy_system/strategy/data/live.py` ->
+    E.g. `<repo>/uetsc/strategy/data/live.py` ->
     `strategy_system.strategy.data`. Returns None when not found.
     """
     root = paths.PROJECT_ROOT

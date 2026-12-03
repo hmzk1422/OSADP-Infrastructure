@@ -42,11 +42,11 @@ Run from the repository root. The playback command runs directly in Python;
 Docker commands require the Docker Desktop Linux engine to be running:
 
 Master Command: `docker compose -f docker-compose.dev.yml --profile live run --rm uets-live run strategy@ticker`
-- uets/live_strategy/config/execution.yaml to change the mode.
+- `uetsh/config/execution.yaml` to change the mode.
 - Testnet/live-test/live-trade: strategy@ticker
 - Playback: strategy@method (with master command)
 
-The checked-in `uets/config/execution.yaml` defaults to `mode: live-test`, so
+The checked-in `uetsh/config/execution.yaml` defaults to `mode: live-test`, so
 the `uets-live` command starts with simulated orders and does not place real
 exchange orders. Change the mode to `testnet` or `live-trade` only when
 intentionally using those order routes; `live-trade` also requires the
@@ -55,19 +55,19 @@ order, for example `ofmr@btcusdt`. Set `mode: playback` when you want the
 configured playback strategies to run with `run` and no explicit selectors.
 
 ```bash
-python -m uets.playback # Run the configured offline research analysis
+python -m uetsh.playback # Run the configured local research analysis
 docker compose -f docker-compose.dev.yml config --quiet # Validate Docker Compose configuration without starting containers
 docker compose -f docker-compose.dev.yml build uets-dev # Build the Linux Rust/Python development image
 docker compose -f docker-compose.dev.yml run --rm uets-dev cargo check --workspace --all-targets # Compile UETS and all workspace components in Linux
 docker compose -f docker-compose.dev.yml run --rm uets-dev cargo test --workspace # Run all UETS and component tests in Linux
 docker compose -f docker-compose.dev.yml run --rm uets-dev cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious # Run Rust static analysis
-docker compose -f docker-compose.dev.yml run --rm uets-dev cargo run --manifest-path uets/Cargo.toml --bin dev_test -- help # Show UETS CLI help
-docker compose -f docker-compose.dev.yml run --rm uets-dev cargo run --manifest-path uets/Cargo.toml --bin dev_test -- playback # Run selected playback method from the YAML
+docker compose -f docker-compose.dev.yml run --rm uets-dev cargo run --manifest-path uetsh/Cargo.toml --bin dev_test -- help # Show UETS CLI help
+docker compose -f docker-compose.dev.yml run --rm uets-dev cargo run --manifest-path uetsh/Cargo.toml --bin dev_test -- playback # Run selected playback method from the YAML
 docker compose -f docker-compose.dev.yml run --rm uets-dev python tests/test_playback_runner.py # Verify all playback modes; prints SUCCESSFUL
 # Master command to open the TUI and start simulated trading:
 #   - Docker (live profile):       docker compose -f docker-compose.dev.yml --profile live run --rm uets-live run ofmr@btcusdt
 #   - Docker (multiple workers):    docker compose -f docker-compose.dev.yml --profile live run --rm uets-live run ofmr@btcusdt ofmr@ethusdt
-#   - Local Rust:                   cargo run --release --manifest-path uets/Cargo.toml --bin dev_test -- run ofmr@btcusdt ofmr@ethusdt
+#   - Local Rust:                   cargo run --release --manifest-path uetsh/Cargo.toml --bin dev_test -- run ofmr@btcusdt ofmr@ethusdt
 docker compose -f docker-compose.dev.yml --profile live run --rm uets-live run ofmr@btcusdt ofmr@ethusdt # Start multiple OFMR workers; configure execution.yaml first
 docker compose -f docker-compose.dev.yml --profile live run --rm uets-live run ofmr@pwf ofmr@cpcv # Run two offline research jobs; prints SUCCESS 2/2
 ```
@@ -76,19 +76,19 @@ For an interactive development container:
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d uets-dev # Start the reusable dev container
-docker compose -f docker-compose.dev.yml exec uets-dev cargo run --manifest-path uets/Cargo.toml --bin dev_test -- strategies ofmr # List OFMR strategies
+docker compose -f docker-compose.dev.yml exec uets-dev cargo run --manifest-path uetsh/Cargo.toml --bin dev_test -- strategies ofmr # List OFMR strategies
 docker compose -f docker-compose.dev.yml down # Stop the dev container
 ```
 
 Local Rust equivalents (Linux/macOS):
 
 ```bash
-cargo run --release --manifest-path uets/Cargo.toml --bin dev_test -- run ofmr@btcusdt ofmr@ethusdt # Launch UETS TUI and strategy workers
+cargo run --release --manifest-path uetsh/Cargo.toml --bin dev_test -- run ofmr@btcusdt ofmr@ethusdt # Launch UETS TUI and strategy workers
 cargo check --workspace --all-targets # Compile UETS and all workspace components
 cargo test --workspace # Run all UETS and component tests
 cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious # Run Rust static analysis
-cargo run --manifest-path uets/Cargo.toml --bin dev_test -- playback # Run YAML-selected playback
-python -m uets.playback # Run configured playback directly and print its report
+cargo run --manifest-path uetsh/Cargo.toml --bin dev_test -- playback # Run YAML-selected playback
+python -m uetsh.playback # Run configured playback directly and print its report
 python tests/test_playback_runner.py # Run all three playback smoke tests; prints SUCCESSFUL
 ```
 
@@ -98,7 +98,7 @@ confirming the configured symbol and order size:
 `python tests/bybit_testnet_order_smoke.py`.
 
 Before starting an OFMR worker, set `mode: live-test` in
-[execution.yaml](./uets/config/execution.yaml) to use exchange market data with
+[execution.yaml](./uetsh/config/execution.yaml) to use exchange market data with
 simulated orders and no exchange order connection. `testnet` routes orders to
 the exchange test network. `live-trade` routes real orders and requires API
 credentials plus `allow_live_trading: true`. Workers run until stopped with
@@ -107,34 +107,39 @@ credentials plus `allow_live_trading: true`. Workers run until stopped with
 OFMR's model uses 5-minute features and requires 15 completed bars to warm up.
 After a fresh start, expect `Hold (warming up)` and no entries for about 75
 minutes; `Hold` after warm-up means the model did not signal an entry, not that
-the worker failed. The live threshold is 0.25, matching the research setting.
+the worker failed. With `preset: true`, the canonical research threshold is
+0.20; the hot local fallback threshold is 0.25.
 
 ## Pre-loaded tickers
 
 Set `tickers: [` ofmr@btcusdt, ofmr@ethusdt `]` in
-[execution.yaml](./uets/config/execution.yaml) to automatically start the TUI
+[execution.yaml](./uetsh/config/execution.yaml) to automatically start the TUI
 with those strategy@asset instances already loaded. If no tickers are configured
 and none are passed on the command line, the TUI will start with a prompt to
 configure tickers.
 
 The TUI supports adding/disabling workers; press `q` to stop. Logs are written
-under `logs/uets/`. See [uets/README.md](./uets/README.md) for CLI commands and
+under `logs/uets/`. See [uetsh/README.md](./uetsh/README.md) for CLI commands and
 TUI controls.
 
 ## Configuration and playback status
 
-UETS execution mode and offline research settings are in
-[uets/config/execution.yaml](./uets/config/execution.yaml); OFMR model, feature,
-and trade settings are separate in [uets/config/ofmr.yaml](./uets/config/ofmr.yaml).
+UETS execution mode and playback settings are in
+[uetsh/config/execution.yaml](./uetsh/config/execution.yaml). OFMR uses
+[uetsh/strategy/ofmr/trade.yaml](./uetsh/strategy/ofmr/trade.yaml) for its hot
+selector/local fallback and [uetsc/strategy/ofmr/trade.yaml](./uetsc/strategy/ofmr/trade.yaml)
+for canonical research settings.
 Choose `playback.method`: `parametric_monte_carlo` (synthetic paths),
 `purged_walk_forward` (single asset), or `cpcv` (CryptoL2 Parquet; multiple
 symbols supported). Analysis selectors such as `run ofmr@pwf ofmr@cpcv`
-discover strategy folders under `uets/live_strategy/`, run offline without
-connecting to an exchange, and save reports/equity paths in
-`market_data/live_db/playback/`. The path chart is rendered in the terminal.
-Configure synthetic generation, data paths/symbols,
-correlation threshold, purging, strategy, and workers in that file. Playback
-analysis is independent of the selected order mode and cannot route live orders.
+discover strategy folders under `uetsh/strategy/` and save reports/equity paths
+in `market_data/playback/`. `cryptol2` reads locally staged Parquet;
+the separate lazy loader only accepts explicit synthetic test data. Remote
+month-at-a-time streaming and historical decisions through the live dashboard
+are not implemented. The modular PWF/CPCV runners are experimental generic
+momentum simulations, not production OFMR. Configure source and research
+settings in `uetsh/config/execution.yaml`. Playback analysis is independent of
+the selected order mode and cannot route live orders.
 CryptoL2 scans project only the required price/signal columns and aggregate each
 Parquet file to `bar_seconds` before collecting it, rather than keeping raw event
 rows from the full dataset in memory. When live asset instances and research
@@ -148,6 +153,6 @@ Its current built-in strategy is a vectorized momentum baseline, **not the
 trained OFMR model**; use results accordingly. The Python end-to-end smoke test
 executes all three methods and verifies their reports. It uses generated
 temporary CryptoL2-format Parquet fixtures for CPCV, not exchange history.
-Research and portfolio configuration now lives under `strategy_system/config/`.
-See [uets/trading docs](./uets/README.md) and
+Research settings live under `uetsc/strategy/`, and hot execution settings live
+under `uetsh/config/`. See [uetsh/trading docs](./uetsh/README.md) and
 [playback details](./components/pipelines/uets_trades/README.md).

@@ -352,6 +352,10 @@ fn sortino(equity: &[f64]) -> f64 {
 pub trait SnapshotSource {
     fn snapshot(&mut self) -> DashboardSnapshot;
 
+    fn startup(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
     fn control(&mut self, _command: StrategyCommand) -> Result<(), String> {
         Err("strategy management is unavailable for this snapshot source".to_string())
     }
@@ -368,6 +372,8 @@ pub enum StrategyCommand {
 pub enum MonitorError {
     #[error("terminal I/O failed: {0}")]
     Io(#[from] io::Error),
+    #[error("monitor startup failed: {0}")]
+    Startup(String),
 }
 
 pub struct Monitor<S> {
@@ -410,6 +416,21 @@ impl<S: SnapshotSource> Monitor<S> {
         &mut self,
         terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     ) -> Result<(), MonitorError> {
+        let initial_snapshot = self.source.snapshot();
+        terminal.draw(|frame| {
+            render(
+                frame,
+                &initial_snapshot,
+                self.selected,
+                self.add_input.as_deref(),
+                self.message.as_deref(),
+            )
+        })?;
+        let startup_error = self.source.startup().err();
+        if let Some(error) = &startup_error {
+            self.message = Some(format!("Startup failed: {error}"));
+        }
+
         loop {
             let started = Instant::now();
             let snapshot = self.source.snapshot();
@@ -449,7 +470,12 @@ impl<S: SnapshotSource> Monitor<S> {
                     continue;
                 }
                 match crate::controls::action(key) {
-                    crate::controls::Action::Quit => return Ok(()),
+                    crate::controls::Action::Quit => {
+                        return match startup_error {
+                            Some(error) => Err(MonitorError::Startup(error)),
+                            None => Ok(()),
+                        };
+                    }
                     crate::controls::Action::Up => self.move_selection(&snapshot, -1),
                     crate::controls::Action::Down => self.move_selection(&snapshot, 1),
                     crate::controls::Action::Select => {

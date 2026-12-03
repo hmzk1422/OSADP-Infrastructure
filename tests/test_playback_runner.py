@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import mmap
+import gc
 import subprocess
 import sys
 import tempfile
@@ -17,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from uets.playback import (
+from components.pipelines.uets_trades.src.playback_online import (
     PathMetrics,
     _render_paths_tui,
     _report,
@@ -25,9 +27,11 @@ from uets.playback import (
     _run_one_path,
     _strategy_positions,
     _canonical_manifest_path,
+    _read_cryptol2_bars,
     read_cryptol2_offline,
 )
-import uets.playback as playback_module
+import components.pipelines.uets_trades.src.playback_online as playback_module
+from components.commands.pipelines.randomized_ofmr_pwf import _sample_plan
 
 
 def _write_cryptol2_fixtures(directory: Path, duration_seconds: int = 80) -> None:
@@ -93,6 +97,26 @@ def _write_state_space_fixture(path: Path) -> tuple[int, int]:
 
 
 class PlaybackRunnerTests(unittest.TestCase):
+
+    def test_randomized_ofmr_plans_are_seeded_and_vary_assets_and_chunks(self):
+        fold_counts = {"BTCUSDT": 13, "ETHUSDT": 11, "SOLUSDT": 9}
+        first = _sample_plan(
+            fold_counts, iterations=100, min_chunks=20, max_chunks=50,
+            min_chunk_folds=1, max_chunk_folds=4, seed=84,
+        )
+        second = _sample_plan(
+            fold_counts, iterations=100, min_chunks=20, max_chunks=50,
+            min_chunk_folds=1, max_chunk_folds=4, seed=84,
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 100)
+        self.assertTrue(all(20 <= len(plan) <= 50 for plan in first))
+        self.assertEqual({chunk["symbol"] for plan in first for chunk in plan}, set(fold_counts))
+        self.assertGreater(len({tuple(chunk["fold_indices"]) for plan in first for chunk in plan}), 1)
+        print(
+            "RANDOM_PLAN_PROOF iterations=100 assets=BTCUSDT,ETHUSDT,SOLUSDT "
+            f"chunks={min(map(len, first))}..{max(map(len, first))} seed=84"
+        )
     def test_settings_mode_selects_playback(self) -> None:
         with tempfile.TemporaryDirectory(prefix="uets-playback-settings-") as temp:
             config_path = Path(temp) / "settings.yaml"
@@ -165,7 +189,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 sys.executable,
                 "-c",
                 (
-                    "import sys; import uets.playback; "
+                    "import sys; import components.pipelines.uets_trades.src.playback_online; "
                     "assert 'polars' not in sys.modules; "
                     "assert 'pandas' not in sys.modules"
                 ),
@@ -196,7 +220,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 json.dumps({
                     "models": [{
                         "fold": 1,
-                        "model": str(ROOT / "uets" / "models" / "ofmr" / "trader.txt"),
+                        "model": str(ROOT / "uetsh" / "models" / "ofmr" / "trader.txt"),
                         "test_start_ms": 1_800_000_000_000 + warmup_seconds * 1_000,
                         "test_end_ms": (
                             1_800_000_000_000
@@ -230,7 +254,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "uets.playback",
+                    "uetsh.playback",
                     "--config",
                     str(config_path),
                 ],
@@ -278,6 +302,258 @@ class PlaybackRunnerTests(unittest.TestCase):
             },
         )
         np.testing.assert_array_equal(positions[:, 0], np.array([0.0, 0.0, 1.0, 1.0]))
+
+    def test_uetsc_research_and_uetsh_example_bundle_have_row_level_parity(self) -> None:
+        import os
+
+        from uetsc.strategy.example_strategy.feature import ExampleFeatures
+        from uetsc.strategy.example_strategy.strategy import ExampleStrategy
+
+        bundle = yaml.safe_load(
+            (ROOT / "uetsc" / "strategy" / "example_strategy" / "trade.yaml")
+            .read_text(encoding="utf-8")
+        )
+        features = ExampleFeatures(window=int(bundle["feature"]["window"]))
+        strategy = ExampleStrategy(
+            long_above=float(bundle["rules"]["long_above"]),
+            short_below=float(bundle["rules"]["short_below"]),
+        )
+        prices = [100.0, 100.0, 104.0, 99.0, 98.0, 105.0, 103.0]
+        expected = []
+        position = 0
+        for index, price in enumerate(prices):
+            computed = features.compute_features({"price": price})
+            decision, position = strategy.strategy(computed, position)
+            expected.append((index, computed["dz"], decision, position))
+
+        with tempfile.TemporaryDirectory(prefix="uets-example-parity-") as temp:
+            directory = Path(temp)
+            input_path = directory / "prices.jsonl"
+            rust_output = directory / "playback.jsonl"
+            input_path.write_text(
+                "".join(json.dumps({"timestamp_ms": index, "price": price}) + "\n"
+                        for index, price in enumerate(prices)),
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env.update({
+                "PARITY_DATA_PATH": str(input_path),
+                "PARITY_RUST_OUT": str(rust_output),
+                "PARITY_SYMBOL": "ETHUSDT",
+            })
+            result = subprocess.run(
+                [
+                    "cargo", "run", "--quiet", "--manifest-path",
+                    str(ROOT / "uetsh" / "Cargo.toml"), "--bin",
+                    "example_strategy_parity",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                result.returncode, 0,
+                msg=f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+            )
+            rust_rows = [
+                json.loads(line)
+                for line in rust_output.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(len(rust_rows), len(expected))
+            for rust_row, expected_row in zip(rust_rows, expected):
+                index, dz, decision, position = expected_row
+                self.assertEqual(int(rust_row["timestamp_ms"]), index)
+                self.assertAlmostEqual(float(rust_row["dz"]), dz, places=10)
+                self.assertEqual(int(rust_row["decision"]), decision)
+                self.assertEqual(int(rust_row["position"]), position)
+
+    def test_remote_market_data_route_uses_both_providers_for_playback(self) -> None:
+        import importlib
+        from datetime import datetime, timezone
+
+        runner_module = importlib.import_module(
+            "components.pipelines.uets_trades.src.playback_online.runner"
+        )
+        start_date = "2025-07-01"
+        start_ms = int(datetime(2025, 7, 1, tzinfo=timezone.utc).timestamp() * 1000)
+        timestamps = start_ms + np.arange(288, dtype=np.int64) * 300_000
+        prices = (3_000.0 + (np.arange(288) % 12) * 0.5).reshape(-1, 1)
+
+        playback = {
+            "method": "purged_walk_forward",
+            "source": "cryptohftdata",
+            "bar_seconds": 300.0,
+            "cryptohftdata": {
+                "symbol": "BTCUSDT",
+                "start_date": start_date,
+                "end_date": "2025-07-02",
+            },
+        }
+        with tempfile.TemporaryDirectory(prefix="uets-online-report-") as temp:
+            with patch.object(runner_module, "PLAYBACK_DIR", Path(temp)):
+                with patch.object(
+                    runner_module,
+                    "_ensure_remote_market_data",
+                    return_value=(Path(temp) / "matched", start_date, "2025-07-02"),
+                ) as fetch:
+                    with patch.object(
+                        runner_module,
+                        "_read_cryptol2_bars",
+                        return_value=(timestamps, prices, ("ETHUSDT",), None, None),
+                    ):
+                        report = runner_module._run_playback(
+                            playback,
+                            strategy_override="example_strategy",
+                            symbol_override="ETHUSDT",
+                        )
+            fetch.assert_called_once()
+            self.assertEqual(fetch.call_args.args[0], "ETHUSDT")
+            self.assertEqual(fetch.call_args.args[1]["start_date"], start_date)
+            self.assertEqual(fetch.call_args.args[1]["end_date"], "2025-07-02")
+            self.assertIn("Playback report: purged_walk_forward", report)
+            summary_files = list(Path(temp).glob("*/summary.json"))
+            self.assertEqual(len(summary_files), 1)
+            summary = json.loads(summary_files[0].read_text(encoding="utf-8"))
+            self.assertEqual(summary["source"], "cryptol2_remote")
+
+    def test_remote_market_fetch_runs_resumable_download_normalize_and_merge(self) -> None:
+        import importlib
+
+        runner_module = importlib.import_module(
+            "components.pipelines.uets_trades.src.playback_online.runner"
+        )
+        with tempfile.TemporaryDirectory(prefix="uets-remote-cache-") as temp:
+            with patch.object(
+                runner_module.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 0, "ok", ""),
+            ) as run:
+                merged_root, start, end = runner_module._ensure_remote_market_data(
+                    "BTCUSDT",
+                    {
+                        "root": temp,
+                        "start_date": "2025-07-01",
+                        "end_date": "2025-07-03",
+                    },
+                )
+            self.assertEqual(merged_root, Path(temp) / "matched")
+            self.assertEqual((start, end), ("2025-07-01", "2025-07-03"))
+            self.assertEqual(run.call_count, 3)
+            download, normalize, merge = [call.args[0] for call in run.call_args_list]
+            self.assertIn("--datasets", download)
+            self.assertIn("aggTrades,bookDepth,orderbook", download)
+            self.assertIn("--keep-raw", normalize)
+            self.assertIn("01_ingest.py", merge[1])
+            self.assertIn("--end-date", merge)
+            self.assertIn("2025-07-02", merge)
+
+    def test_remote_source_is_available_to_pwf_cpcv_and_monte_carlo(self) -> None:
+        import importlib
+        from datetime import datetime, timezone
+
+        runner_module = importlib.import_module(
+            "components.pipelines.uets_trades.src.playback_online.runner"
+        )
+        timestamps = int(datetime(2025, 7, 1, tzinfo=timezone.utc).timestamp() * 1000)
+        timestamps = timestamps + np.arange(160, dtype=np.int64) * 1_000
+        prices = (100.0 + np.sin(np.arange(160) / 4.0) + np.arange(160) / 100.0).reshape(-1, 1)
+        playback = {
+            "source": "cryptol2_remote",
+            "remote_market_data": {
+                "symbol": "BTCUSDT",
+                "start_date": "2025-07-01",
+                "end_date": "2025-07-02",
+            },
+            "bar_seconds": 1.0,
+            "n_splits": 4,
+            "n_test_splits": 1,
+            "max_abs_correlation": 1.0,
+            "max_paths": 4,
+            "n_bootstrap": 4,
+            "n_bars": 80,
+            "synthetic": {"paths": 4, "n_bars": 80, "seed": 84},
+            "strategy": {"type": "example_strategy", "window": 5},
+        }
+        with tempfile.TemporaryDirectory(prefix="uets-remote-methods-") as temp:
+            with patch.object(runner_module, "PLAYBACK_DIR", Path(temp)):
+                with patch.object(
+                    runner_module,
+                    "_ensure_remote_market_data",
+                    return_value=(Path(temp) / "matched", "2025-07-01", "2025-07-02"),
+                ):
+                    with patch.object(
+                        runner_module,
+                        "_read_cryptol2_bars",
+                        return_value=(timestamps, prices, ("BTCUSDT",), None, None),
+                    ):
+                        for method in (
+                            "purged_walk_forward",
+                            "cpcv",
+                            "parametric_monte_carlo",
+                        ):
+                            with self.subTest(method=method):
+                                report = runner_module._run_playback(
+                                    playback,
+                                    method_override=method,
+                                    strategy_override="example_strategy",
+                                )
+                                self.assertIn("Playback report:", report)
+            summaries = list(Path(temp).glob("*/summary.json"))
+            self.assertEqual(len(summaries), 3)
+            for path in summaries:
+                self.assertEqual(
+                    json.loads(path.read_text(encoding="utf-8"))["source"],
+                    "cryptol2_remote",
+                )
+
+    def test_all_three_methods_accept_strategy_and_ticker_overrides(self) -> None:
+        import importlib
+
+        runner_module = importlib.import_module(
+            "components.pipelines.uets_trades.src.playback_online.runner"
+        )
+        methods = (
+            "purged_walk_forward",
+            "cpcv",
+            "parametric_monte_carlo",
+        )
+        playback = {
+            "source": "synthetic",
+            "bar_seconds": 1.0,
+            "n_splits": 4,
+            "n_test_splits": 2,
+            "n_bootstrap": 4,
+            "max_paths": 4,
+            "synthetic": {
+                "generator": "synth2",
+                "paths": 4,
+                "n_bars": 80,
+                "seed": 84,
+                "symbol": "SYNTH",
+                "bar_seconds": 1.0,
+            },
+        }
+        with tempfile.TemporaryDirectory(prefix="uets-method-matrix-") as temp:
+            with patch.object(runner_module, "PLAYBACK_DIR", Path(temp)):
+                for method in methods:
+                    with self.subTest(method=method):
+                        report = runner_module._run_playback(
+                            playback,
+                            method_override=method,
+                            strategy_override="example_strategy",
+                            symbol_override="ETHUSDT",
+                        )
+                        self.assertIn("Strategy: EXAMPLE_STRATEGY", report)
+                summaries = [
+                    json.loads(path.read_text(encoding="utf-8"))
+                    for path in Path(temp).glob("*/summary.json")
+                ]
+        self.assertEqual(len(summaries), len(methods))
+        self.assertTrue(all(item["symbol_override"] == "ETHUSDT" for item in summaries))
+        self.assertTrue(all(item["strategy"] == "example_strategy" for item in summaries))
 
     def test_report_weights_average_expectancy_by_trade_count(self) -> None:
         report = _report(
@@ -340,13 +616,14 @@ class PlaybackRunnerTests(unittest.TestCase):
                 symbol_dir / "merged_fixture.parquet",
             )
 
-            result_timestamps, result_prices, symbols = read_cryptol2_offline(
-                {
-                    "root": str(root),
-                    "path_glob": str(symbol_dir / "merged_*.parquet"),
-                },
-                bar_seconds=300.0,
-            )
+            with patch.object(playback_module.runner, "ROOT", root):
+                result_timestamps, result_prices, symbols = read_cryptol2_offline(
+                    {
+                        "root": str(root),
+                        "path_glob": str(symbol_dir / "merged_*.parquet"),
+                    },
+                    bar_seconds=300.0,
+                )
 
             self.assertEqual(symbols, ("BTCUSDT",))
             np.testing.assert_array_equal(
@@ -354,6 +631,45 @@ class PlaybackRunnerTests(unittest.TestCase):
                 timestamps[[2, 4, 5]],
             )
             np.testing.assert_allclose(result_prices[:, 0], prices[[2, 4, 5]])
+            del result_timestamps, result_prices
+            gc.collect()
+
+    def test_reader_caps_rows_and_returns_disk_backed_mmap_views(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="uets-mmap-parquet-") as temp:
+            root = Path(temp)
+            symbol_dir = root / "BTCUSDT"
+            symbol_dir.mkdir()
+            ticks = np.arange(20, dtype=np.int64) * 1_000 + 1_800_000_000_000
+            values = np.arange(20, dtype=np.float64) + 100.0
+            pq.write_table(pa.table({
+                "timestamp": pa.array(ticks),
+                "best_bid_price": pa.array(values - 0.01),
+                "best_ask_price": pa.array(values + 0.01),
+            }), symbol_dir / "merged_fixture.parquet")
+            settings = {"root": str(root), "path_glob": str(symbol_dir / "merged_*.parquet")}
+            with patch.object(playback_module.runner, "ROOT", root):
+                timestamps, prices, symbols, _, _ = _read_cryptol2_bars(
+                    settings, offline=True, bar_seconds=1.0, max_bars=5,
+                )
+                self.assertEqual(len(timestamps), 5)
+                self.assertEqual(prices.shape, (5, 1))
+                self.assertEqual(symbols, ("BTCUSDT",))
+                owner = prices
+                while getattr(owner, "base", None) is not None:
+                    owner = owner.base
+                self.assertIsInstance(owner, mmap.mmap)
+                timestamps_full, prices_full, _, _, _ = _read_cryptol2_bars(
+                    settings, offline=True, bar_seconds=1.0,
+                )
+                self.assertEqual(len(timestamps_full), 20)
+                self.assertEqual(prices_full.shape, (20, 1))
+                np.testing.assert_allclose(prices[:, 0], prices_full[:5, 0])
+                cached = list((root / "market_data" / "playback" / "bar_cache").glob("*.bars.bin"))
+                self.assertEqual(len(cached), 1)
+                self.assertEqual(cached[0].stat().st_size, 20 * 32)
+                del owner, timestamps, prices, timestamps_full, prices_full
+                gc.collect()
+            print("MMAP_LAZY_PROOF source_bars=20 returned_limit=5 mmap=true cache_bytes=640")
 
     def test_state_space_playback_uses_catalogued_research_folds(self) -> None:
         with tempfile.TemporaryDirectory(prefix="uets-ofmr-state-space-") as temp:
@@ -365,7 +681,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 json.dumps({
                     "models": [{
                         "fold": 1,
-                        "model": str(ROOT / "uets" / "models" / "ofmr" / "trader.txt"),
+                        "model": str(ROOT / "uetsh" / "models" / "ofmr" / "trader.txt"),
                         "test_start_ms": start_ms,
                         "test_end_ms": end_ms,
                         "test_rows": 2,
@@ -396,7 +712,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "uets.playback",
+                    "uetsh.playback",
                     "--config",
                     str(config_path),
                 ],
@@ -465,7 +781,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                         [
                             sys.executable,
                             "-m",
-                            "uets.playback",
+                            "uetsh.playback",
                             "--config",
                             str(config_path),
                         ],
@@ -516,7 +832,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                     "cargo",
                     "run",
                     "--manifest-path",
-                    "uets/Cargo.toml",
+                    "uetsh/Cargo.toml",
                     "--bin",
                     "dev_test",
                     "--",
@@ -543,3 +859,54 @@ if __name__ == "__main__":
     if not result.wasSuccessful():
         raise SystemExit(1)
     print("SUCCESSFUL")
+def test_cryptohft_rows_use_full_event_merger_schema():
+    from components.pipelines.uets_trades.src.playback_online.lazy_loader import (
+        _event_merger_columns,
+        _cryptohft_l2_rows_to_bars,
+    )
+
+    timestamp_ms = 1_751_245_200_083
+    # Fixture has the raw CryptoHFTData shape: event time, side, price, qty.
+    # Reversed order proves conversion sorts the book into canonical price order.
+    source_rows = [
+        (timestamp_ms, "bid", 100.0 - level, float(level))
+        for level in reversed(range(1, 21))
+    ] + [
+        (timestamp_ms, "ask", 101.0 + level, float(level))
+        for level in reversed(range(1, 21))
+    ]
+    bar = _cryptohft_l2_rows_to_bars(source_rows, "fixture")[0]
+    row = bar.event_merger_row
+    assert row is not None
+
+    assert len(row) == 128
+    assert list(row) == _event_merger_columns()
+    assert row["timestamp"] == 1_751_245_200_083_000_000
+    assert row["event_type"] == "LOB"
+    assert row["event_sequence"] == 1_751_245_200_083
+    assert row["book_state__best_bid_price"] == 99.0
+    assert row["book_state__best_ask_price"] == 102.0
+    assert row["book_state__bid_price_20"] == 80.0
+    assert row["book_state__ask_price_20"] == 121.0
+    assert row["lob__final_update_id"] == 1_751_245_200_083
+    assert row["agg__price"] is None
+    assert bar.bid == 99.0
+    assert bar.ask == 102.0
+    print("CryptoHFTData event_merger proof:")
+    print(json.dumps({
+        "source_rows": len(source_rows),
+        "converted_lob_rows": 1,
+        "field_count": len(row),
+        "timestamp_ns": row["timestamp"],
+        "event_type": row["event_type"],
+        "event_sequence": row["event_sequence"],
+        "synthetic_lob_final_update_id": row["lob__final_update_id"],
+        "synthetic_id_basis": "source event_time in milliseconds",
+        "bid_levels": 20,
+        "ask_levels": 20,
+        "best_bid": [row["book_state__best_bid_price"], row["book_state__best_bid_qty"]],
+        "best_ask": [row["book_state__best_ask_price"], row["book_state__best_ask_qty"]],
+        "bid_level_20": [row["book_state__bid_price_20"], row["book_state__bid_qty_20"]],
+        "ask_level_20": [row["book_state__ask_price_20"], row["book_state__ask_qty_20"]],
+        "trade_payload": row["agg__price"],
+    }, indent=2))

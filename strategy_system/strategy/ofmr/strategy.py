@@ -31,8 +31,6 @@ from config import (  # noqa: E402
     MAX_TRADES_PER_HOUR,
     MIN_ORDER_SIZE,
     RR_RATIO,
-    STOP_LOSS_BPS,
-    TAKE_PROFIT_BPS,
     TIMEFRAME_BARRIER,
     TRADE_DIRECTION,
 )
@@ -92,8 +90,6 @@ class OfmrStrategy:
     lockout_seconds: float = LOCKOUT_SECONDS
     max_position_usd: float = MAX_POSITION_USD
     min_order_size: float = MIN_ORDER_SIZE
-    stop_loss_bps: float = STOP_LOSS_BPS
-    take_profit_bps: float = TAKE_PROFIT_BPS
     max_trades_per_hour: int = MAX_TRADES_PER_HOUR
     timeframe_barrier_secs: int = TIMEFRAME_BARRIER
 
@@ -191,7 +187,6 @@ class OfmrStrategy:
                 return TradeDecision.HOLD, info
             if self.trade_direction == "long" and proba >= self.threshold:
                 stop_frac, target_frac = self._barrier_fractions(bar_vol_std)
-                stop_frac = max(stop_frac, self.stop_loss_bps / 10000.0)
                 self._position = Position.LONG
                 self._entry_price = price
                 self._entry_time = str(timestamp_ms)
@@ -201,7 +196,7 @@ class OfmrStrategy:
                     "stop_frac": stop_frac,
                     "target_frac": target_frac,
                     "stop_price": price * (1.0 - stop_frac),
-                    "target_price": price * (1.0 + target_frac * self.rr_ratio),
+                    "target_price": price * (1.0 + target_frac),
                 })
                 return TradeDecision.ENTER_LONG, info
             info["reason"] = "below_threshold"
@@ -209,11 +204,7 @@ class OfmrStrategy:
 
         stop_frac, target_frac = self._barrier_fractions(bar_vol_std)
         stop_price = self._entry_price * (1.0 - stop_frac)
-        target_price = self._entry_price * (1.0 + target_frac * self.rr_ratio)
-        fixed_stop = self._entry_price * (1.0 - self.stop_loss_bps / 10000.0)
-        fixed_target = self._entry_price * (1.0 + self.take_profit_bps / 10000.0)
-        stop_price = max(stop_price, fixed_stop)
-        target_price = min(target_price, fixed_target)
+        target_price = self._entry_price * (1.0 + target_frac)
         hit_stop = price <= stop_price
         hit_target = price >= target_price
         if hit_stop or hit_target:

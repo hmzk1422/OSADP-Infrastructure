@@ -1,0 +1,37 @@
+=== features ===
+raw_rows: 1129778
+kept_rows: 714299
+dropped_warmup: 415479
+kept_share: 0.6322
+columns: 26
+feature_columns: 25
+avg_interval: 0 days 00:00:00.100000
+total_nans: 0
+
+                  feature
+                htf_rsi_2
+             htf_d2_price
+        htf_d2_price_norm
+        htf_d2_price_ewm3
+        htf_rsi_d2_signal
+        trade_imbalance_1
+        trade_imbalance_5
+       trade_imbalance_20
+       trade_notional_z_5
+         buy_notional_z_5
+        sell_notional_z_5
+             spread_bps_z
+          queue_imbalance
+  microprice_displacement
+                  ofi_z_1
+                  ofi_z_5
+                 ofi_z_20
+        depth_imbalance_1
+        depth_imbalance_5
+       depth_imbalance_10
+       depth_imbalance_20
+     bid_depth_change_z_5
+     ask_depth_change_z_5
+flow_price_efficiency_z_5
+                mid_price
+note: 415479 warmup rows dropped by shift/ffill/dropna + robust zscore warmup (features.py); OOD runs on raw length, features/targets on kept length — denominators differ by design.

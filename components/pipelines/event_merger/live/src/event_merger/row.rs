@@ -1,15 +1,12 @@
-//! `row.rs` â€” the canonical 128-column row and its sparse CSV encoding.
+//! `row.rs` â€” the canonical 128-field row and its JSON object encoding.
 //!
 //! Column order and names are byte-compatible with the historical output
 //! (`event_merger/merger/writer.rs::state_fields`), so a live capture and a
 //! historical merge can be read by the same feature code.
 //!
-//! Sparsity is the point: 100 of the 128 columns are unchanged between book
-//! updates, but a fixed-width format still has to emit them. The win therefore
-//! comes from *not allocating* them â€” one buffer is reused for every row, and
-//! a null costs nothing but a separator.
+//! Sparsity is the point: absent values remain explicit JSON nulls and one
+//! buffer is reused for every row.
 
-use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 /// Band labels in emission order: -5..-1 then 1..5 (0 is excluded).
@@ -84,7 +81,7 @@ fn build_schema() -> Vec<&'static str> {
     names
 }
 
-/// Reusable, allocation-free-per-row CSV field writer.
+/// Reusable writer for full canonical JSON objects.
 ///
 /// The buffer is owned here and cleared per row, so steady-state emission does
 /// no allocator work: a null field costs one separator, a populated field is
@@ -98,21 +95,11 @@ pub struct FieldWriter {
 impl FieldWriter {
     pub fn new(expected_fields: usize) -> Self {
         Self {
-            // One merged row is ~2 KB; reserving it once avoids regrowth.
+            // One merged row is a few KB; reserve once to avoid regrowth.
             buf: String::with_capacity(4096),
             fields: 0,
             expected: expected_fields,
         }
-    }
-
-    /// Start a new row and write the header line.
-    pub fn begin_header(&mut self) {
-        self.buf.clear();
-        self.fields = 0;
-        for name in schema() {
-            self.push_str(name);
-        }
-        self.newline();
     }
 
     /// Begin a row, writing the common leading fields.
@@ -121,6 +108,7 @@ impl FieldWriter {
     pub fn begin_row(&mut self, timestamp_ns: i64, event_type: &str, sequence: u64) {
         self.buf.clear();
         self.fields = 0;
+        self.buf.push('{');
         self.push_i64(timestamp_ns);
         self.push_str(event_type);
         self.push_u64(sequence);
@@ -128,10 +116,7 @@ impl FieldWriter {
 
     /// Emit an explicitly empty field.
     pub fn push_null(&mut self) {
-        self.fields += 1;
-        if self.fields > 1 {
-            self.buf.push(',');
-        }
+        self.push_raw("null");
     }
 
     pub fn push_opt_i64(&mut self, value: Option<i64>) {
@@ -150,8 +135,7 @@ impl FieldWriter {
 
     pub fn push_opt_f64(&mut self, value: Option<f64>) {
         match value {
-            // Non-finite would serialize as `NaN`/`inf`, which is not valid
-            // CSV for the downstream reader. Treat it as missing.
+            // JSON has no non-finite number representation; keep it missing.
             Some(v) if v.is_finite() => self.push_f64(v),
             _ => self.push_null(),
         }
@@ -159,7 +143,7 @@ impl FieldWriter {
 
     pub fn push_opt_bool(&mut self, value: Option<bool>) {
         match value {
-            Some(v) => self.push_str(if v { "True" } else { "False" }),
+            Some(v) => self.push_raw(if v { "true" } else { "false" }),
             None => self.push_null(),
         }
     }
@@ -169,7 +153,7 @@ impl FieldWriter {
         self.fields
     }
 
-    /// Take the line currently buffered (header or row) and clear the buffer.
+    /// Take the object currently buffered and clear the buffer.
     ///
     /// Lets a caller assemble several encoded lines before writing them out,
     /// which keeps the syscall count low without exposing the buffer.
@@ -186,45 +170,36 @@ impl FieldWriter {
         if self.fields != self.expected {
             return None;
         }
-        self.newline();
+        self.buf.push_str("}\n");
         Some(&self.buf)
     }
 
     fn push_i64(&mut self, value: i64) {
-        self.fields += 1;
-        if self.fields > 1 {
-            self.buf.push(',');
-        }
-        let _ = write!(self.buf, "{value}");
+        self.push_raw(&value.to_string());
     }
 
     fn push_u64(&mut self, value: u64) {
-        self.fields += 1;
-        if self.fields > 1 {
-            self.buf.push(',');
-        }
-        let _ = write!(self.buf, "{value}");
+        self.push_raw(&value.to_string());
     }
 
     fn push_f64(&mut self, value: f64) {
-        self.fields += 1;
-        if self.fields > 1 {
-            self.buf.push(',');
-        }
-        let _ = write!(self.buf, "{value}");
+        let number = serde_json::Number::from_f64(value).expect("finite f64");
+        self.push_raw(&number.to_string());
     }
 
     fn push_str(&mut self, value: &str) {
-        self.fields += 1;
-        if self.fields > 1 {
-            self.buf.push(',');
-        }
-        self.buf.push_str(value);
+        self.push_raw(&serde_json::to_string(value).expect("string serializes"));
     }
 
-    fn newline(&mut self) {
-        self.buf.push('\n');
-        self.fields = 0;
+    fn push_raw(&mut self, value: &str) {
+        if self.fields > 0 {
+            self.buf.push(',');
+        }
+        let key = schema()[self.fields];
+        self.buf.push_str(&serde_json::to_string(key).expect("schema key serializes"));
+        self.buf.push(':');
+        self.buf.push_str(value);
+        self.fields += 1;
     }
 }
 
@@ -262,7 +237,8 @@ mod tests {
             w.push_null();
         }
         let line = w.finish_row().expect("field count matches schema");
-        assert_eq!(line.matches(',').count(), FIELD_COUNT - 1);
+        let value: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(value.as_object().unwrap().len(), FIELD_COUNT);
     }
 
     #[test]
@@ -282,7 +258,7 @@ mod tests {
         w.push_opt_f64(Some(1.5));
         w.push_opt_f64(Some(f64::INFINITY));
         let line = w.finish_row().expect("field count matches");
-        assert_eq!(line, "0,LOB,0,,1.5,\n");
+        assert_eq!(line, "{\"timestamp\":0,\"event_type\":\"LOB\",\"event_sequence\":0,\"lob__event_time\":null,\"lob__final_update_id\":1.5,\"book_state__best_bid_price\":null}\n");
     }
 
     #[test]
@@ -295,13 +271,6 @@ mod tests {
         w.push_null();
         let line = w.finish_row().expect("ok");
         // The guard that keeps a fabricated 0.0 out of absent liquidity.
-        assert_eq!(line, "0,TRADE,0,,,\n");
-    }
-
-    #[test]
-    fn header_matches_schema() {
-        let mut w = FieldWriter::new(FIELD_COUNT);
-        w.begin_header();
-        assert_eq!(w.field_count(), 0, "header resets the row counter");
+        assert_eq!(line, "{\"timestamp\":0,\"event_type\":\"TRADE\",\"event_sequence\":0,\"lob__event_time\":null,\"lob__final_update_id\":null,\"book_state__best_bid_price\":null}\n");
     }
 }

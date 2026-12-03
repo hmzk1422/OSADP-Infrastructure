@@ -1,0 +1,16 @@
+{
+  "run_id": "20261115_183554_parametric_monte_carlo_cryptol2_momentum",
+  "method": "parametric_monte_carlo",
+  "source": "cryptol2",
+  "strategy": "momentum",
+  "paths_run": 6,
+  "paths_rejected": 0,
+  "folds_or_combinations": 6,
+  "threshold": 0.5,
+  "cumulative_return_mean": -0.015120471401462535,
+  "expectancy_per_trade_mean": -7.058492069359706,
+  "max_drawdown_mean": 0.018923856673291273,
+  "sortino_mean": -2.952371779750806,
+  "total_trades": 126,
+  "created_at_utc": "20261115_183554"
+}

@@ -684,14 +684,14 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use std::collections::BTreeMap;
 
-    fn events(prices: &[f64]) -> Vec<MarketEvent> {
+    fn events(symbol: &str, prices: &[f64]) -> Vec<MarketEvent> {
         let start = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
         prices
             .iter()
             .enumerate()
             .map(|(index, price)| {
                 let mut marks = BTreeMap::new();
-                marks.insert("BTCUSDT".to_string(), *price);
+                marks.insert(symbol.to_string(), *price);
                 MarketEvent {
                     timestamp: start + chrono::Duration::seconds(index as i64),
                     marks,
@@ -731,7 +731,7 @@ mod tests {
         };
         let report = settings
             .run(
-                PlaybackInput::Events(events(&[100.0, 101.0, 100.0, 102.0])),
+                PlaybackInput::Events(events("BTCUSDT", &[100.0, 101.0, 100.0, 102.0])),
                 SimConfig::default(),
                 || |_, _| Ok(()),
             )
@@ -750,7 +750,7 @@ mod tests {
         };
         let report = settings
             .run(
-                PlaybackInput::Events(events(&[100.0, 102.0, 100.0, 103.0])),
+                PlaybackInput::Events(events("BTCUSDT", &[100.0, 102.0, 100.0, 103.0])),
                 SimConfig::default(),
                 || {
                     let mut observations = 0;
@@ -782,9 +782,9 @@ mod tests {
             max_paths: 10,
             ..PlaybackSettings::default()
         };
-        let rising = events(&[100.0, 101.0, 103.0, 106.0, 110.0]);
-        let falling = events(&[100.0, 99.0, 97.0, 94.0, 90.0]);
-        let independent = events(&[100.0, 101.0, 99.0, 102.0, 100.0]);
+        let rising = events("BTCUSDT", &[100.0, 101.0, 103.0, 106.0, 110.0]);
+        let falling = events("BTCUSDT", &[100.0, 99.0, 97.0, 94.0, 90.0]);
+        let independent = events("BTCUSDT", &[100.0, 101.0, 99.0, 102.0, 100.0]);
         let report = settings
             .run(
                 PlaybackInput::Scenarios(vec![rising.clone(), falling, independent]),
@@ -808,7 +808,7 @@ mod tests {
         };
         let report = settings
             .run(
-                PlaybackInput::Events(events(&[
+                PlaybackInput::Events(events("BTCUSDT", &[
                     100.0, 101.0, 99.99, 99.99, 100.0, 100.0, 101.0, 99.99, 100.0, 101.0, 101.0,
                     99.99,
                 ])),

@@ -1,0 +1,4742 @@
+{
+  "schema_version": 2,
+  "terminals": [
+    "price_close",
+    "htf_rsi_2",
+    "htf_d2_price",
+    "htf_d2_price_norm",
+    "htf_d2_price_ewm3",
+    "htf_rsi_d2_signal",
+    "trade_imbalance_1",
+    "trade_imbalance_5",
+    "trade_imbalance_20",
+    "trade_notional_z_5",
+    "buy_notional_z_5",
+    "sell_notional_z_5",
+    "spread_bps_z",
+    "queue_imbalance",
+    "microprice_displacement",
+    "ofi_z_1",
+    "ofi_z_5",
+    "ofi_z_20",
+    "depth_imbalance_1",
+    "depth_imbalance_5",
+    "depth_imbalance_10",
+    "depth_imbalance_20",
+    "bid_depth_change_z_5",
+    "ask_depth_change_z_5",
+    "flow_price_efficiency_z_5",
+    "mid_price",
+    "raw__mid_return",
+    "raw__spread_bps",
+    "raw__queue_imbalance",
+    "raw__top_depth_log",
+    "raw__depth_imbalance_2",
+    "raw__depth_log_2",
+    "raw__depth_imbalance_3",
+    "raw__depth_log_3",
+    "raw__depth_imbalance_4",
+    "raw__depth_log_4",
+    "raw__depth_imbalance_5",
+    "raw__depth_log_5",
+    "raw__depth_imbalance_6",
+    "raw__depth_log_6",
+    "raw__depth_imbalance_7",
+    "raw__depth_log_7",
+    "raw__depth_imbalance_8",
+    "raw__depth_log_8",
+    "raw__depth_imbalance_9",
+    "raw__depth_log_9",
+    "raw__depth_imbalance_10",
+    "raw__depth_log_10",
+    "raw__depth_imbalance_11",
+    "raw__depth_log_11",
+    "raw__depth_imbalance_12",
+    "raw__depth_log_12",
+    "raw__depth_imbalance_13",
+    "raw__depth_log_13",
+    "raw__depth_imbalance_14",
+    "raw__depth_log_14",
+    "raw__depth_imbalance_15",
+    "raw__depth_log_15",
+    "raw__depth_imbalance_16",
+    "raw__depth_log_16",
+    "raw__depth_imbalance_17",
+    "raw__depth_log_17",
+    "raw__depth_imbalance_18",
+    "raw__depth_log_18",
+    "raw__depth_imbalance_19",
+    "raw__depth_log_19",
+    "raw__depth_imbalance_20",
+    "raw__depth_log_20",
+    "raw__trade_activity_log",
+    "raw__signed_trade_flow",
+    "raw__trade_direction"
+  ],
+  "cfg": {
+    "windows": [
+      5,
+      10,
+      20
+    ],
+    "unary": [
+      "sin",
+      "cos",
+      "sqrt",
+      "pow2",
+      "pow3"
+    ],
+    "binary": [
+      "add",
+      "sub",
+      "mul",
+      "div"
+    ],
+    "temporal": [
+      "lag",
+      "diff",
+      "deriv",
+      "rollmean",
+      "rollstd"
+    ],
+    "partial": true,
+    "max_height": 6,
+    "max_nesting": 2,
+    "levels": 3,
+    "metric": "mixed",
+    "threshold": 0.9,
+    "candidates_per_level": 12000,
+    "max_new_per_level": 150,
+    "max_archive": 1500,
+    "evo_generations": 0,
+    "evo_children": 2000,
+    "verify_rows": 6000,
+    "sig_rows": 512,
+    "bands": 16,
+    "band_bits": 8,
+    "min_valid": 0.8,
+    "dedupe_terminals": true,
+    "select_terminals": true,
+    "warmup": 40,
+    "smooth": 30,
+    "exact_check_max": 800,
+    "exact_reference": false,
+    "gate": {
+      "kind": "persistence",
+      "min_persistence": 0.1,
+      "mi_quantile": 0.99,
+      "mi_rows": 2000,
+      "mi_perms": 100,
+      "block": 50,
+      "rows": 20000,
+      "lag": 60
+    },
+    "seed": 7,
+    "threads": 0,
+    "chunk": 128
+  },
+  "stats": {
+    "n_rows_search": 122009,
+    "n_terminals": 71,
+    "candidates_evaluated": 15706,
+    "rejected_invalid": 163,
+    "rejected_duplicate": 3727,
+    "admitted": 508,
+    "lsh_verifications": 26331,
+    "per_level": [
+      [
+        71,
+        58,
+        13
+      ],
+      [
+        11130,
+        150,
+        1737
+      ],
+      [
+        2367,
+        150,
+        953
+      ],
+      [
+        2209,
+        150,
+        1031
+      ]
+    ],
+    "evo_evaluated": 0,
+    "evo_admitted": 0,
+    "exact_check_removed": 101,
+    "op_credit": [
+      [
+        "sin",
+        0.03076923076923077
+      ],
+      [
+        "cos",
+        0.1
+      ],
+      [
+        "sqrt",
+        0.09090909090909091
+      ],
+      [
+        "pow2",
+        0.016129032258064516
+      ],
+      [
+        "pow3",
+        0.07246376811594203
+      ],
+      [
+        "abs",
+        1.0
+      ],
+      [
+        "slog",
+        1.0
+      ],
+      [
+        "neg",
+        1.0
+      ],
+      [
+        "add",
+        0.043565147881694646
+      ],
+      [
+        "sub",
+        0.033151680290644865
+      ],
+      [
+        "mul",
+        0.018388106416275432
+      ],
+      [
+        "div",
+        0.02564102564102564
+      ],
+      [
+        "lag",
+        0.07575757575757576
+      ],
+      [
+        "diff",
+        0.02072538860103627
+      ],
+      [
+        "deriv",
+        0.010101010101010102
+      ],
+      [
+        "rollmean",
+        0.054455445544554455
+      ],
+      [
+        "rollstd",
+        0.23673469387755103
+      ],
+      [
+        "partial",
+        0.14049586776859505
+      ]
+    ],
+    "secs_enumerate": 3.3869456,
+    "secs_evolve": 6.6e-06,
+    "secs_total": 3.535169,
+    "correlation_screen": {
+      "threshold": 0.5,
+      "verification_rows": 12000,
+      "input_features": 361,
+      "pearson_features": 193,
+      "selected_features": 174
+    }
+  },
+  "features": [
+    {
+      "id": 0,
+      "name": "gp_0000",
+      "formula": "price_close",
+      "tree": {
+        "op": "var",
+        "idx": 0
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 1.0,
+      "persistence": 0.02348809460234936,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 1,
+      "name": "gp_0001",
+      "formula": "htf_rsi_2",
+      "tree": {
+        "op": "var",
+        "idx": 1
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 1.0,
+      "persistence": 0.7028462752309171,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 2,
+      "name": "gp_0002",
+      "formula": "trade_imbalance_1",
+      "tree": {
+        "op": "var",
+        "idx": 6
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 1.0,
+      "persistence": 0.03131925609675379,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 3,
+      "name": "gp_0003",
+      "formula": "trade_imbalance_5",
+      "tree": {
+        "op": "var",
+        "idx": 7
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 1.0,
+      "persistence": 0.3771439300874453,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 4,
+      "name": "gp_0004",
+      "formula": "buy_notional_z_5",
+      "tree": {
+        "op": "var",
+        "idx": 10
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.9676623311825097,
+      "persistence": 0.27284027349434015,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 5,
+      "name": "gp_0005",
+      "formula": "spread_bps_z",
+      "tree": {
+        "op": "var",
+        "idx": 12
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8989037065711447,
+      "persistence": 0.04356512028480861,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 6,
+      "name": "gp_0006",
+      "formula": "queue_imbalance",
+      "tree": {
+        "op": "var",
+        "idx": 13
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.47323098581106293,
+      "persistence": 0.0921508803012539,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 7,
+      "name": "gp_0007",
+      "formula": "ofi_z_1",
+      "tree": {
+        "op": "var",
+        "idx": 15
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.20399712321761632,
+      "persistence": 0.015749608862627572,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 8,
+      "name": "gp_0008",
+      "formula": "ofi_z_20",
+      "tree": {
+        "op": "var",
+        "idx": 17
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.20480701032851634,
+      "persistence": 0.005637054461234942,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 10,
+      "name": "gp_0010",
+      "formula": "depth_imbalance_20",
+      "tree": {
+        "op": "var",
+        "idx": 21
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.12674129009246826,
+      "persistence": 0.10088340587928038,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 11,
+      "name": "gp_0011",
+      "formula": "bid_depth_change_z_5",
+      "tree": {
+        "op": "var",
+        "idx": 22
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.916997245978564,
+      "persistence": 0.011705471702336025,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 12,
+      "name": "gp_0012",
+      "formula": "ask_depth_change_z_5",
+      "tree": {
+        "op": "var",
+        "idx": 23
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7254314652898775,
+      "persistence": 0.0149720143707161,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 13,
+      "name": "gp_0013",
+      "formula": "flow_price_efficiency_z_5",
+      "tree": {
+        "op": "var",
+        "idx": 24
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.11201287794116999,
+      "persistence": 0.17620073631559635,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 14,
+      "name": "gp_0014",
+      "formula": "mid_price",
+      "tree": {
+        "op": "var",
+        "idx": 25
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.3084931860172023,
+      "persistence": 0.003448398581097063,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 15,
+      "name": "gp_0015",
+      "formula": "raw__mid_return",
+      "tree": {
+        "op": "var",
+        "idx": 26
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8076587026885398,
+      "persistence": -0.006917851596730571,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 16,
+      "name": "gp_0016",
+      "formula": "raw__spread_bps",
+      "tree": {
+        "op": "var",
+        "idx": 27
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.3667001970226157,
+      "persistence": 0.01277848051977659,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 17,
+      "name": "gp_0017",
+      "formula": "raw__top_depth_log",
+      "tree": {
+        "op": "var",
+        "idx": 29
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.723742210967856,
+      "persistence": 0.04984722949246141,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 18,
+      "name": "gp_0018",
+      "formula": "raw__depth_imbalance_2",
+      "tree": {
+        "op": "var",
+        "idx": 30
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7215109562592675,
+      "persistence": 0.01650931766100363,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 19,
+      "name": "gp_0019",
+      "formula": "raw__depth_log_2",
+      "tree": {
+        "op": "var",
+        "idx": 31
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.743911030214793,
+      "persistence": 0.026036441306153638,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 20,
+      "name": "gp_0020",
+      "formula": "raw__depth_imbalance_3",
+      "tree": {
+        "op": "var",
+        "idx": 32
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7252706624567509,
+      "persistence": -0.0012151089644914276,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 21,
+      "name": "gp_0021",
+      "formula": "raw__depth_log_3",
+      "tree": {
+        "op": "var",
+        "idx": 33
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.6380839682999414,
+      "persistence": -0.0075315827461779825,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 22,
+      "name": "gp_0022",
+      "formula": "raw__depth_imbalance_4",
+      "tree": {
+        "op": "var",
+        "idx": 34
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.717647161334753,
+      "persistence": 0.015169584059812937,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 23,
+      "name": "gp_0023",
+      "formula": "raw__depth_log_4",
+      "tree": {
+        "op": "var",
+        "idx": 35
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8757262252749971,
+      "persistence": -0.0008470112755948111,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 24,
+      "name": "gp_0024",
+      "formula": "raw__depth_imbalance_5",
+      "tree": {
+        "op": "var",
+        "idx": 36
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7225449465228151,
+      "persistence": 0.0069760403991213,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 25,
+      "name": "gp_0025",
+      "formula": "raw__depth_log_5",
+      "tree": {
+        "op": "var",
+        "idx": 37
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.6853551151272337,
+      "persistence": 0.003514963502928425,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 26,
+      "name": "gp_0026",
+      "formula": "raw__depth_imbalance_6",
+      "tree": {
+        "op": "var",
+        "idx": 38
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7428986217102856,
+      "persistence": 0.0022827171222537745,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 27,
+      "name": "gp_0027",
+      "formula": "raw__depth_log_6",
+      "tree": {
+        "op": "var",
+        "idx": 39
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.5478815380354204,
+      "persistence": 0.010467398411200528,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 28,
+      "name": "gp_0028",
+      "formula": "raw__depth_imbalance_7",
+      "tree": {
+        "op": "var",
+        "idx": 40
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7712224925635931,
+      "persistence": 0.01879562432117167,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 29,
+      "name": "gp_0029",
+      "formula": "raw__depth_log_7",
+      "tree": {
+        "op": "var",
+        "idx": 41
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.5191077926518428,
+      "persistence": 0.004245159848832425,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 30,
+      "name": "gp_0030",
+      "formula": "raw__depth_imbalance_8",
+      "tree": {
+        "op": "var",
+        "idx": 42
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8167603565281839,
+      "persistence": -0.004204350796302923,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 31,
+      "name": "gp_0031",
+      "formula": "raw__depth_log_8",
+      "tree": {
+        "op": "var",
+        "idx": 43
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.5429391485904644,
+      "persistence": 0.008290786821777982,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 32,
+      "name": "gp_0032",
+      "formula": "raw__depth_imbalance_9",
+      "tree": {
+        "op": "var",
+        "idx": 44
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8078823291443346,
+      "persistence": 0.00802763477943533,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 33,
+      "name": "gp_0033",
+      "formula": "raw__depth_log_9",
+      "tree": {
+        "op": "var",
+        "idx": 45
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.6154914763274626,
+      "persistence": 0.004763124470803012,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 34,
+      "name": "gp_0034",
+      "formula": "raw__depth_imbalance_10",
+      "tree": {
+        "op": "var",
+        "idx": 46
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.839633012747269,
+      "persistence": 0.004722919902999094,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 35,
+      "name": "gp_0035",
+      "formula": "raw__depth_log_10",
+      "tree": {
+        "op": "var",
+        "idx": 47
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.5753159481076344,
+      "persistence": 0.013993983338516525,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 36,
+      "name": "gp_0036",
+      "formula": "raw__depth_imbalance_11",
+      "tree": {
+        "op": "var",
+        "idx": 48
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8247176885465903,
+      "persistence": 0.0038546964009358265,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 37,
+      "name": "gp_0037",
+      "formula": "raw__depth_log_11",
+      "tree": {
+        "op": "var",
+        "idx": 49
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.5785357281565666,
+      "persistence": 0.0034711926436086075,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 38,
+      "name": "gp_0038",
+      "formula": "raw__depth_imbalance_12",
+      "tree": {
+        "op": "var",
+        "idx": 50
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8350528696231866,
+      "persistence": 0.001098942167402369,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 39,
+      "name": "gp_0039",
+      "formula": "raw__depth_log_12",
+      "tree": {
+        "op": "var",
+        "idx": 51
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.6038729397498948,
+      "persistence": 0.014119139217526158,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 40,
+      "name": "gp_0040",
+      "formula": "raw__depth_imbalance_13",
+      "tree": {
+        "op": "var",
+        "idx": 52
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8455648214797988,
+      "persistence": -0.0058451148241674,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 41,
+      "name": "gp_0041",
+      "formula": "raw__depth_log_13",
+      "tree": {
+        "op": "var",
+        "idx": 53
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.5933559026755693,
+      "persistence": 0.00933576784358055,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 42,
+      "name": "gp_0042",
+      "formula": "raw__depth_imbalance_14",
+      "tree": {
+        "op": "var",
+        "idx": 54
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8654329320415854,
+      "persistence": 0.009283854871080683,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 43,
+      "name": "gp_0043",
+      "formula": "raw__depth_log_14",
+      "tree": {
+        "op": "var",
+        "idx": 55
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.6178639528860163,
+      "persistence": 0.02387666366194453,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 44,
+      "name": "gp_0044",
+      "formula": "raw__depth_imbalance_15",
+      "tree": {
+        "op": "var",
+        "idx": 56
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8378701098263264,
+      "persistence": 0.01847820293054606,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 45,
+      "name": "gp_0045",
+      "formula": "raw__depth_log_15",
+      "tree": {
+        "op": "var",
+        "idx": 57
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.5325793613300212,
+      "persistence": -0.009888804947644048,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 46,
+      "name": "gp_0046",
+      "formula": "raw__depth_imbalance_16",
+      "tree": {
+        "op": "var",
+        "idx": 58
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.9091875798135829,
+      "persistence": 0.011825918589067876,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 47,
+      "name": "gp_0047",
+      "formula": "raw__depth_log_16",
+      "tree": {
+        "op": "var",
+        "idx": 59
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.749401573662541,
+      "persistence": 0.0016771263401837912,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 48,
+      "name": "gp_0048",
+      "formula": "raw__depth_imbalance_17",
+      "tree": {
+        "op": "var",
+        "idx": 60
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8931637768804247,
+      "persistence": -0.0011836292748912181,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 49,
+      "name": "gp_0049",
+      "formula": "raw__depth_log_17",
+      "tree": {
+        "op": "var",
+        "idx": 61
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7278558387464968,
+      "persistence": 0.01747076496914229,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 50,
+      "name": "gp_0050",
+      "formula": "raw__depth_imbalance_18",
+      "tree": {
+        "op": "var",
+        "idx": 62
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7671742299049712,
+      "persistence": 0.002003188207079514,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 51,
+      "name": "gp_0051",
+      "formula": "raw__depth_log_18",
+      "tree": {
+        "op": "var",
+        "idx": 63
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.6528154001430513,
+      "persistence": 0.02088036946903575,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 52,
+      "name": "gp_0052",
+      "formula": "raw__depth_imbalance_19",
+      "tree": {
+        "op": "var",
+        "idx": 64
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.6933108649189811,
+      "persistence": 0.01384093986990695,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 53,
+      "name": "gp_0053",
+      "formula": "raw__depth_log_19",
+      "tree": {
+        "op": "var",
+        "idx": 65
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.526103641487988,
+      "persistence": 0.0072629010018874195,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 54,
+      "name": "gp_0054",
+      "formula": "raw__depth_imbalance_20",
+      "tree": {
+        "op": "var",
+        "idx": 66
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.7550582904636588,
+      "persistence": 0.004196012012350834,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 55,
+      "name": "gp_0055",
+      "formula": "raw__depth_log_20",
+      "tree": {
+        "op": "var",
+        "idx": 67
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.5907616996063574,
+      "persistence": 0.009932815202311785,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 56,
+      "name": "gp_0056",
+      "formula": "raw__trade_activity_log",
+      "tree": {
+        "op": "var",
+        "idx": 68
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.8710795092990513,
+      "persistence": -0.007487901495325152,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 57,
+      "name": "gp_0057",
+      "formula": "raw__signed_trade_flow",
+      "tree": {
+        "op": "var",
+        "idx": 69
+      },
+      "level": 0,
+      "size": 1,
+      "height": 1,
+      "novelty": 0.34444934696704277,
+      "persistence": -0.0005174393014032608,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 58,
+      "name": "gp_0058",
+      "formula": "cos(flow_price_efficiency_z_5)",
+      "tree": {
+        "op": "un",
+        "f": "cos",
+        "a": {
+          "op": "var",
+          "idx": 24
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.9825140143366298,
+      "persistence": 0.4271641951056791,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 60,
+      "name": "gp_0060",
+      "formula": "(raw__depth_imbalance_11 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 48
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.9294301323530353,
+      "persistence": 0.17505649381582372,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 61,
+      "name": "gp_0061",
+      "formula": "(raw__depth_imbalance_15 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 56
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.9198496471655347,
+      "persistence": 0.10976826229871996,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 62,
+      "name": "gp_0062",
+      "formula": "(bid_depth_change_z_5 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 22
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.8407299513188904,
+      "persistence": 0.11571441890844787,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 63,
+      "name": "gp_0063",
+      "formula": "(raw__depth_imbalance_19 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 64
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.9063811519146396,
+      "persistence": 0.16363193660464728,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 64,
+      "name": "gp_0064",
+      "formula": "(raw__depth_log_11 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 49
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.9006708218187367,
+      "persistence": 0.169409204722442,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 65,
+      "name": "gp_0065",
+      "formula": "(raw__depth_log_14 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 55
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.8973085386649862,
+      "persistence": 0.10374387854054141,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 66,
+      "name": "gp_0066",
+      "formula": "(ask_depth_change_z_5 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 23
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.272723648358718,
+      "persistence": 0.2902958030426506,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 67,
+      "name": "gp_0067",
+      "formula": "(raw__trade_activity_log / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 68
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.27460284297261317,
+      "persistence": 0.26997586867623863,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 68,
+      "name": "gp_0068",
+      "formula": "(raw__depth_imbalance_9 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 44
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.27684202326106844,
+      "persistence": 0.16493169044963762,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 69,
+      "name": "gp_0069",
+      "formula": "(raw__depth_log_2 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 31
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.3123442448519629,
+      "persistence": 0.1587622261183638,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 70,
+      "name": "gp_0070",
+      "formula": "(raw__depth_log_3 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 33
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2747117694374289,
+      "persistence": 0.14885922437575425,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 71,
+      "name": "gp_0071",
+      "formula": "(raw__spread_bps / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 27
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.8364134121133082,
+      "persistence": 0.28305187861934356,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 72,
+      "name": "gp_0072",
+      "formula": "(raw__depth_imbalance_10 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 46
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.308713605610793,
+      "persistence": 0.16907201582933268,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 73,
+      "name": "gp_0073",
+      "formula": "(raw__depth_log_5 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 37
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.28817935168860387,
+      "persistence": 0.17089436766508273,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 74,
+      "name": "gp_0074",
+      "formula": "(raw__depth_log_6 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 39
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2568193364031328,
+      "persistence": 0.13691679989053265,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 75,
+      "name": "gp_0075",
+      "formula": "(raw__depth_log_19 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 65
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.8513341060253061,
+      "persistence": 0.1730510780321003,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 76,
+      "name": "gp_0076",
+      "formula": "rollstd[20](depth_imbalance_20)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 21
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.8579015403216531,
+      "persistence": 0.16181891333542336,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 77,
+      "name": "gp_0077",
+      "formula": "(raw__depth_log_10 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 47
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.26289184582327096,
+      "persistence": 0.15661741494547968,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 78,
+      "name": "gp_0078",
+      "formula": "(raw__signed_trade_flow / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 69
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.29671335644322605,
+      "persistence": 0.24599574336594315,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 81,
+      "name": "gp_0081",
+      "formula": "(raw__depth_log_2 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 31
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.25504745545762164,
+      "persistence": 0.3614572198806861,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 85,
+      "name": "gp_0085",
+      "formula": "(price_close / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 0
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2895329457849186,
+      "persistence": 0.2200729999560944,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 86,
+      "name": "gp_0086",
+      "formula": "(raw__depth_imbalance_14 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 54
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.8147776809143334,
+      "persistence": 0.1779121430013972,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 88,
+      "name": "gp_0088",
+      "formula": "(raw__depth_log_17 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 61
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2932602800294949,
+      "persistence": 0.10093712168396414,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 89,
+      "name": "gp_0089",
+      "formula": "rollmean[20](raw__depth_imbalance_6)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_mean",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 38
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.7964718949728392,
+      "persistence": 0.10481464562067631,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 90,
+      "name": "gp_0090",
+      "formula": "(raw__depth_log_6 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 39
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.28854310213306467,
+      "persistence": 0.181872127230878,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 92,
+      "name": "gp_0092",
+      "formula": "rollstd[20](trade_imbalance_5)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.3709708662459368,
+      "persistence": 0.11065412743286356,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 93,
+      "name": "gp_0093",
+      "formula": "rollstd[20](depth_imbalance_10)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 20
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.5385575336868567,
+      "persistence": 0.14009323704813273,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 96,
+      "name": "gp_0096",
+      "formula": "rollstd[5](ofi_z_20)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 5,
+        "a": {
+          "op": "var",
+          "idx": 17
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.6903834197134141,
+      "persistence": 0.1337078228024001,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 99,
+      "name": "gp_0099",
+      "formula": "(raw__depth_log_15 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 57
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.29992072755248367,
+      "persistence": 0.244602321857703,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 102,
+      "name": "gp_0102",
+      "formula": "(raw__depth_imbalance_16 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 58
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2682612483318729,
+      "persistence": 0.17063945235377478,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 103,
+      "name": "gp_0103",
+      "formula": "(ofi_z_20 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 17
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2775183469672018,
+      "persistence": 0.16398590650351483,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 105,
+      "name": "gp_0105",
+      "formula": "rollstd[10](spread_bps_z)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 10,
+        "a": {
+          "op": "var",
+          "idx": 12
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.689793717938556,
+      "persistence": 0.15605352797463623,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 110,
+      "name": "gp_0110",
+      "formula": "rollstd[20](raw__top_depth_log)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 29
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.6504842523688681,
+      "persistence": 0.11325341167312418,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 111,
+      "name": "gp_0111",
+      "formula": "(raw__trade_activity_log / htf_rsi_2)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 68
+        },
+        "b": {
+          "op": "var",
+          "idx": 1
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.18306876072876588,
+      "persistence": 0.11512123917200524,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 113,
+      "name": "gp_0113",
+      "formula": "(raw__depth_imbalance_8 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 42
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2710273957500554,
+      "persistence": 0.19214424100597327,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 115,
+      "name": "gp_0115",
+      "formula": "(raw__depth_imbalance_13 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 52
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.277028915245932,
+      "persistence": 0.16672251897809476,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 120,
+      "name": "gp_0120",
+      "formula": "(raw__top_depth_log / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 29
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.29364542148704353,
+      "persistence": 0.15073632782939472,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 132,
+      "name": "gp_0132",
+      "formula": "rollstd[20](raw__depth_log_2)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 31
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.4159896863308722,
+      "persistence": 0.15782171000996834,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 135,
+      "name": "gp_0135",
+      "formula": "(raw__depth_log_17 / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 61
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2584744398882851,
+      "persistence": 0.19858970818631988,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 137,
+      "name": "gp_0137",
+      "formula": "(raw__spread_bps / htf_rsi_2)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 27
+        },
+        "b": {
+          "op": "var",
+          "idx": 1
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.3102606939687579,
+      "persistence": 0.11434876323845511,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 142,
+      "name": "gp_0142",
+      "formula": "lag[20](depth_imbalance_20)",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 21
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.27000507844490307,
+      "persistence": 0.10065841338046096,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 145,
+      "name": "gp_0145",
+      "formula": "(htf_rsi_2 / mid_price)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 1
+        },
+        "b": {
+          "op": "var",
+          "idx": 25
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.2561556500993213,
+      "persistence": 0.16594571438898165,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 148,
+      "name": "gp_0148",
+      "formula": "(price_close / htf_rsi_2)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 0
+        },
+        "b": {
+          "op": "var",
+          "idx": 1
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.21720202891013962,
+      "persistence": 0.16229115401606398,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 150,
+      "name": "gp_0150",
+      "formula": "rollmean[20](raw__depth_log_14)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_mean",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 55
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.1940164715051651,
+      "persistence": 0.12195573786904386,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 151,
+      "name": "gp_0151",
+      "formula": "rollmean[20](trade_imbalance_1)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_mean",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 6
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.17397353053092957,
+      "persistence": 0.11218281106871456,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 152,
+      "name": "gp_0152",
+      "formula": "rollmean[20](spread_bps_z)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_mean",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 12
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.13155684620141983,
+      "persistence": 0.18860027136984764,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 157,
+      "name": "gp_0157",
+      "formula": "rollmean[20](raw__depth_imbalance_2)",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_mean",
+        "w": 20,
+        "a": {
+          "op": "var",
+          "idx": 30
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.12132918834686279,
+      "persistence": 0.15424845522459277,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 158,
+      "name": "gp_0158",
+      "formula": "(htf_rsi_2 / spread_bps_z)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "var",
+          "idx": 1
+        },
+        "b": {
+          "op": "var",
+          "idx": 12
+        }
+      },
+      "level": 1,
+      "size": 3,
+      "height": 2,
+      "novelty": 0.11918557266493879,
+      "persistence": 0.32002527621687044,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 160,
+      "name": "gp_0160",
+      "formula": "lag[10](depth_imbalance_20)",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 10,
+        "a": {
+          "op": "var",
+          "idx": 21
+        }
+      },
+      "level": 1,
+      "size": 2,
+      "height": 2,
+      "novelty": 0.1021803766489029,
+      "persistence": 0.10063374108459588,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 208,
+      "name": "gp_0208",
+      "formula": "rollstd[20]((queue_imbalance * raw__depth_log_13))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "mul",
+          "a": {
+            "op": "var",
+            "idx": 13
+          },
+          "b": {
+            "op": "var",
+            "idx": 53
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.6014866849693483,
+      "persistence": 0.11099483160809183,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 210,
+      "name": "gp_0210",
+      "formula": "cos((price_close / buy_notional_z_5))",
+      "tree": {
+        "op": "un",
+        "f": "cos",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 0
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.5651277186619263,
+      "persistence": 0.20942527201441183,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 212,
+      "name": "gp_0212",
+      "formula": "rollstd[20]((raw__signed_trade_flow / buy_notional_z_5))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 69
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.5405373061381695,
+      "persistence": 0.5645966368945966,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 215,
+      "name": "gp_0215",
+      "formula": "((raw__signed_trade_flow / buy_notional_z_5) / htf_rsi_2)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 69
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        },
+        "b": {
+          "op": "var",
+          "idx": 1
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.5045115090989356,
+      "persistence": 0.32025659070652485,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 216,
+      "name": "gp_0216",
+      "formula": "((bid_depth_change_z_5 / raw__depth_log_8) / (mid_price / flow_price_efficiency_z_5))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 22
+          },
+          "b": {
+            "op": "var",
+            "idx": 43
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 25
+          },
+          "b": {
+            "op": "var",
+            "idx": 24
+          }
+        }
+      },
+      "level": 2,
+      "size": 7,
+      "height": 3,
+      "novelty": 0.48126906843074313,
+      "persistence": 0.18795671357219002,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 217,
+      "name": "gp_0217",
+      "formula": "((raw__trade_activity_log / trade_imbalance_5) * (raw__signed_trade_flow / buy_notional_z_5))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 68
+          },
+          "b": {
+            "op": "var",
+            "idx": 7
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 69
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 7,
+      "height": 3,
+      "novelty": 0.46097994717485336,
+      "persistence": 0.18304052242249724,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 218,
+      "name": "gp_0218",
+      "formula": "rollstd[20]((bid_depth_change_z_5 / buy_notional_z_5))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 22
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.452469337009331,
+      "persistence": 0.942168504763844,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 220,
+      "name": "gp_0220",
+      "formula": "((trade_imbalance_5 + ofi_z_20) / (mid_price / flow_price_efficiency_z_5))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "var",
+            "idx": 7
+          },
+          "b": {
+            "op": "var",
+            "idx": 17
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 25
+          },
+          "b": {
+            "op": "var",
+            "idx": 24
+          }
+        }
+      },
+      "level": 2,
+      "size": 7,
+      "height": 3,
+      "novelty": 0.4317288579694656,
+      "persistence": 0.198340616548199,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 230,
+      "name": "gp_0230",
+      "formula": "((raw__depth_log_18 / mid_price) / (raw__depth_log_7 / buy_notional_z_5))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 63
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 41
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 7,
+      "height": 3,
+      "novelty": 0.38335306415058235,
+      "persistence": 0.11492572044766838,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 235,
+      "name": "gp_0235",
+      "formula": "((raw__top_depth_log / trade_imbalance_5) / rollmean[20](raw__depth_imbalance_6))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 29
+          },
+          "b": {
+            "op": "var",
+            "idx": 7
+          }
+        },
+        "b": {
+          "op": "tmp",
+          "f": "roll_mean",
+          "w": 20,
+          "a": {
+            "op": "var",
+            "idx": 38
+          }
+        }
+      },
+      "level": 2,
+      "size": 6,
+      "height": 3,
+      "novelty": 0.36471176863362786,
+      "persistence": 0.10445198246009786,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 236,
+      "name": "gp_0236",
+      "formula": "lag[20]((raw__depth_log_10 / buy_notional_z_5))",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 47
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.3641582869453037,
+      "persistence": 0.10168748003382844,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 237,
+      "name": "gp_0237",
+      "formula": "(raw__depth_imbalance_8 * (ofi_z_20 / mid_price))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 42
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 17
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.3493814107817126,
+      "persistence": 0.1629872646589312,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 238,
+      "name": "gp_0238",
+      "formula": "((raw__depth_log_3 / trade_imbalance_5) / raw__mid_return)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 33
+          },
+          "b": {
+            "op": "var",
+            "idx": 7
+          }
+        },
+        "b": {
+          "op": "var",
+          "idx": 26
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.34403415200689047,
+      "persistence": 0.10373094756053038,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 243,
+      "name": "gp_0243",
+      "formula": "lag[20]((raw__depth_log_17 / trade_imbalance_5))",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 61
+          },
+          "b": {
+            "op": "var",
+            "idx": 7
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.3264578961437429,
+      "persistence": 0.19858964769891604,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 251,
+      "name": "gp_0251",
+      "formula": "(raw__depth_imbalance_13 * (raw__depth_log_5 / mid_price))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 52
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 37
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.3140110907089847,
+      "persistence": 0.20706252699251826,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 259,
+      "name": "gp_0259",
+      "formula": "rollstd[5]((raw__mid_return / flow_price_efficiency_z_5))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 5,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 26
+          },
+          "b": {
+            "op": "var",
+            "idx": 24
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.29265468532136785,
+      "persistence": 0.33268326039288915,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 264,
+      "name": "gp_0264",
+      "formula": "(raw__depth_log_15 * (ofi_z_20 / mid_price))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 57
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 17
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.28834321373253424,
+      "persistence": 0.19652001451724682,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 267,
+      "name": "gp_0267",
+      "formula": "(raw__depth_imbalance_13 * (raw__depth_imbalance_14 / mid_price))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 52
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 54
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.2798988903137456,
+      "persistence": 0.2056590915702479,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 273,
+      "name": "gp_0273",
+      "formula": "rollstd[20]((buy_notional_z_5 + raw__spread_bps))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "var",
+            "idx": 10
+          },
+          "b": {
+            "op": "var",
+            "idx": 27
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.26568186788060133,
+      "persistence": 0.11453953810056117,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 275,
+      "name": "gp_0275",
+      "formula": "((spread_bps_z / buy_notional_z_5) / raw__mid_return)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 12
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        },
+        "b": {
+          "op": "var",
+          "idx": 26
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.26323297952636315,
+      "persistence": 0.17431564627056167,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 279,
+      "name": "gp_0279",
+      "formula": "(raw__depth_imbalance_10 * (raw__depth_imbalance_11 / mid_price))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 46
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 48
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.25699935654818473,
+      "persistence": 0.21994756564744877,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 289,
+      "name": "gp_0289",
+      "formula": "lag[10]((buy_notional_z_5 + raw__spread_bps))",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 10,
+        "a": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "var",
+            "idx": 10
+          },
+          "b": {
+            "op": "var",
+            "idx": 27
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.1787281172381484,
+      "persistence": 0.1523947633145642,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 291,
+      "name": "gp_0291",
+      "formula": "lag[10]((raw__depth_log_11 - buy_notional_z_5))",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 10,
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "var",
+            "idx": 49
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.23709599729863373,
+      "persistence": 0.10578890410547659,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 304,
+      "name": "gp_0304",
+      "formula": "rollstd[20]((raw__depth_log_18 / mid_price))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 63
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.20402413244488216,
+      "persistence": 0.422362826618978,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 305,
+      "name": "gp_0305",
+      "formula": "(trade_imbalance_1 * (raw__depth_imbalance_16 / mid_price))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 6
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 58
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.2035989283062689,
+      "persistence": 0.1602388589348842,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 313,
+      "name": "gp_0313",
+      "formula": "((spread_bps_z / flow_price_efficiency_z_5) / (raw__spread_bps / htf_rsi_2))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 12
+          },
+          "b": {
+            "op": "var",
+            "idx": 24
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 27
+          },
+          "b": {
+            "op": "var",
+            "idx": 1
+          }
+        }
+      },
+      "level": 2,
+      "size": 7,
+      "height": 3,
+      "novelty": 0.1872015605536771,
+      "persistence": 0.11281393790298014,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 314,
+      "name": "gp_0314",
+      "formula": "((spread_bps_z / mid_price) / trade_imbalance_5)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 12
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        },
+        "b": {
+          "op": "var",
+          "idx": 7
+        }
+      },
+      "level": 2,
+      "size": 5,
+      "height": 3,
+      "novelty": 0.18718827048433917,
+      "persistence": 0.15119613113046831,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 315,
+      "name": "gp_0315",
+      "formula": "lag[10]((raw__depth_imbalance_11 / mid_price))",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 10,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 48
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.18665190617663363,
+      "persistence": 0.17505649994187988,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 318,
+      "name": "gp_0318",
+      "formula": "rollstd[5]((raw__depth_log_2 / buy_notional_z_5))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 5,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 31
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.18131706681563386,
+      "persistence": 0.4623414110423296,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 326,
+      "name": "gp_0326",
+      "formula": "cos((buy_notional_z_5 + ofi_z_1))",
+      "tree": {
+        "op": "un",
+        "f": "cos",
+        "a": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "var",
+            "idx": 10
+          },
+          "b": {
+            "op": "var",
+            "idx": 15
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.16557540997152076,
+      "persistence": 0.1694412019659166,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 352,
+      "name": "gp_0352",
+      "formula": "rollstd[5]((raw__trade_activity_log / buy_notional_z_5))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 5,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 68
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 2,
+      "size": 4,
+      "height": 3,
+      "novelty": 0.12397306447367562,
+      "persistence": 0.1734504471827095,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 359,
+      "name": "gp_0359",
+      "formula": "(raw__depth_log_11 * ((bid_depth_change_z_5 / raw__depth_log_8) / (mid_price / flow_price_efficiency_z_5)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 49
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 22
+            },
+            "b": {
+              "op": "var",
+              "idx": 43
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 25
+            },
+            "b": {
+              "op": "var",
+              "idx": 24
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.5480685350336161,
+      "persistence": 0.26774131583087674,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 365,
+      "name": "gp_0365",
+      "formula": "((rollstd[10](depth_imbalance_20) - sqrt(spread_bps_z)) * (raw__depth_imbalance_8 * (ofi_z_20 / mid_price)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "tmp",
+            "f": "roll_std",
+            "w": 10,
+            "a": {
+              "op": "var",
+              "idx": 21
+            }
+          },
+          "b": {
+            "op": "un",
+            "f": "sqrt",
+            "a": {
+              "op": "var",
+              "idx": 12
+            }
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "mul",
+          "a": {
+            "op": "var",
+            "idx": 42
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 17
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 11,
+      "height": 4,
+      "novelty": 0.4013012730016956,
+      "persistence": 0.15694983418616928,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 366,
+      "name": "gp_0366",
+      "formula": "lag[20](((raw__spread_bps / trade_imbalance_5) + (raw__depth_imbalance_5 / raw__depth_imbalance_15)))",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 27
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 36
+            },
+            "b": {
+              "op": "var",
+              "idx": 56
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.37785864525015334,
+      "persistence": 0.2830481181496269,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 367,
+      "name": "gp_0367",
+      "formula": "partial[buy_notional_z_5](cos((price_close / buy_notional_z_5)))",
+      "tree": {
+        "op": "partial",
+        "wrt": 10,
+        "a": {
+          "op": "un",
+          "f": "cos",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 0
+            },
+            "b": {
+              "op": "var",
+              "idx": 10
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 5,
+      "height": 4,
+      "novelty": 0.37321675966112633,
+      "persistence": 0.23378956050645278,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 373,
+      "name": "gp_0373",
+      "formula": "cos(((price_close / htf_rsi_2) - (buy_notional_z_5 + raw__spread_bps)))",
+      "tree": {
+        "op": "un",
+        "f": "cos",
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 0
+            },
+            "b": {
+              "op": "var",
+              "idx": 1
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "add",
+            "a": {
+              "op": "var",
+              "idx": 10
+            },
+            "b": {
+              "op": "var",
+              "idx": 27
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.3472094464274318,
+      "persistence": 0.21181429575431635,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 374,
+      "name": "gp_0374",
+      "formula": "((raw__depth_imbalance_6 + (ask_depth_change_z_5 / trade_imbalance_5)) / (buy_notional_z_5 + raw__depth_log_17))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "var",
+            "idx": 38
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 23
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "var",
+            "idx": 10
+          },
+          "b": {
+            "op": "var",
+            "idx": 61
+          }
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.3431561238741534,
+      "persistence": 0.11093632190809476,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 382,
+      "name": "gp_0382",
+      "formula": "rollstd[10](((raw__signed_trade_flow / buy_notional_z_5) + (ofi_z_20 / flow_price_efficiency_z_5)))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 10,
+        "a": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 69
+            },
+            "b": {
+              "op": "var",
+              "idx": 10
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 17
+            },
+            "b": {
+              "op": "var",
+              "idx": 24
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.3234261501406286,
+      "persistence": 0.5179037499015334,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 383,
+      "name": "gp_0383",
+      "formula": "((ask_depth_change_z_5 / trade_imbalance_5) * ((raw__signed_trade_flow / trade_imbalance_5) - (raw__depth_imbalance_15 / price_close)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 23
+          },
+          "b": {
+            "op": "var",
+            "idx": 7
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 69
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 56
+            },
+            "b": {
+              "op": "var",
+              "idx": 0
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 11,
+      "height": 4,
+      "novelty": 0.32333719780429293,
+      "persistence": 0.10127121139688997,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 386,
+      "name": "gp_0386",
+      "formula": "lag[20]((rollstd[20](ofi_z_20) - rollstd[20](depth_imbalance_20)))",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "tmp",
+            "f": "roll_std",
+            "w": 20,
+            "a": {
+              "op": "var",
+              "idx": 17
+            }
+          },
+          "b": {
+            "op": "tmp",
+            "f": "roll_std",
+            "w": 20,
+            "a": {
+              "op": "var",
+              "idx": 21
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 6,
+      "height": 4,
+      "novelty": 0.31317963237089297,
+      "persistence": 0.1220248198126938,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 393,
+      "name": "gp_0393",
+      "formula": "(((raw__spread_bps / trade_imbalance_5) - depth_imbalance_10) / sin(raw__top_depth_log))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 27
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "var",
+            "idx": 20
+          }
+        },
+        "b": {
+          "op": "un",
+          "f": "sin",
+          "a": {
+            "op": "var",
+            "idx": 29
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.30472717886891076,
+      "persistence": 0.24858503518546016,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 394,
+      "name": "gp_0394",
+      "formula": "(raw__depth_log_18 * (trade_imbalance_1 * (raw__depth_imbalance_16 / mid_price)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 63
+        },
+        "b": {
+          "op": "bin",
+          "f": "mul",
+          "a": {
+            "op": "var",
+            "idx": 6
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 58
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 7,
+      "height": 4,
+      "novelty": 0.3034719273999553,
+      "persistence": 0.1925372693162688,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 395,
+      "name": "gp_0395",
+      "formula": "((bid_depth_change_z_5 / raw__depth_log_9) * (raw__depth_imbalance_3 + (bid_depth_change_z_5 / trade_imbalance_5)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 22
+          },
+          "b": {
+            "op": "var",
+            "idx": 45
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "var",
+            "idx": 32
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 22
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.30292209158292127,
+      "persistence": 0.1143205944149761,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 400,
+      "name": "gp_0400",
+      "formula": "(sin(raw__top_depth_log) * (rollstd[20](ofi_z_1) - (raw__depth_log_6 / trade_imbalance_5)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "un",
+          "f": "sin",
+          "a": {
+            "op": "var",
+            "idx": 29
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "tmp",
+            "f": "roll_std",
+            "w": 20,
+            "a": {
+              "op": "var",
+              "idx": 15
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 39
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.2903913815867153,
+      "persistence": 0.10898026821105557,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 402,
+      "name": "gp_0402",
+      "formula": "rollmean[10](deriv[10]((raw__depth_log_11 / mid_price)))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_mean",
+        "w": 10,
+        "a": {
+          "op": "tmp",
+          "f": "deriv",
+          "w": 10,
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 49
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 5,
+      "height": 4,
+      "novelty": 0.2846036488356065,
+      "persistence": 0.18101665086173152,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 407,
+      "name": "gp_0407",
+      "formula": "diff[20](((queue_imbalance / mid_price) - (ofi_z_20 / mid_price)))",
+      "tree": {
+        "op": "tmp",
+        "f": "diff",
+        "w": 20,
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 13
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 17
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.2745168645442083,
+      "persistence": 0.17496207134032887,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 409,
+      "name": "gp_0409",
+      "formula": "((raw__trade_activity_log / buy_notional_z_5) * (rollstd[20](ofi_z_20) - rollstd[20](depth_imbalance_20)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 68
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "tmp",
+            "f": "roll_std",
+            "w": 20,
+            "a": {
+              "op": "var",
+              "idx": 17
+            }
+          },
+          "b": {
+            "op": "tmp",
+            "f": "roll_std",
+            "w": 20,
+            "a": {
+              "op": "var",
+              "idx": 21
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.27203564690244086,
+      "persistence": 0.1676587118416077,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 412,
+      "name": "gp_0412",
+      "formula": "rollmean[20](diff[10]((raw__depth_imbalance_15 / mid_price)))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_mean",
+        "w": 20,
+        "a": {
+          "op": "tmp",
+          "f": "diff",
+          "w": 10,
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 56
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 5,
+      "height": 4,
+      "novelty": 0.2665326539099968,
+      "persistence": 0.3625129822589192,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 414,
+      "name": "gp_0414",
+      "formula": "(((raw__spread_bps / trade_imbalance_5) + (raw__depth_imbalance_5 / raw__depth_imbalance_15)) / raw__mid_return)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "add",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 27
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 36
+            },
+            "b": {
+              "op": "var",
+              "idx": 56
+            }
+          }
+        },
+        "b": {
+          "op": "var",
+          "idx": 26
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.2653684984231969,
+      "persistence": 0.10987443295070436,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 416,
+      "name": "gp_0416",
+      "formula": "partial[mid_price](((spread_bps_z / mid_price) / trade_imbalance_5))",
+      "tree": {
+        "op": "partial",
+        "wrt": 25,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 12
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          },
+          "b": {
+            "op": "var",
+            "idx": 7
+          }
+        }
+      },
+      "level": 3,
+      "size": 6,
+      "height": 4,
+      "novelty": 0.2639762401413259,
+      "persistence": 0.10223715935090925,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 423,
+      "name": "gp_0423",
+      "formula": "(raw__depth_log_2 * ((ask_depth_change_z_5 / trade_imbalance_5) - buy_notional_z_5))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 31
+        },
+        "b": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 23
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 3,
+      "size": 7,
+      "height": 4,
+      "novelty": 0.253368472011139,
+      "persistence": 0.13903872662171274,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 425,
+      "name": "gp_0425",
+      "formula": "(raw__depth_log_13 * ((raw__spread_bps / trade_imbalance_5) - (raw__depth_imbalance_5 / mid_price)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 53
+        },
+        "b": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 27
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 36
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.22576781675370694,
+      "persistence": 0.11410215397570116,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 431,
+      "name": "gp_0431",
+      "formula": "((raw__depth_imbalance_13 * (raw__depth_imbalance_14 / mid_price)) / (raw__depth_imbalance_13 / raw__depth_imbalance_5))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "mul",
+          "a": {
+            "op": "var",
+            "idx": 52
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 54
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 52
+          },
+          "b": {
+            "op": "var",
+            "idx": 36
+          }
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.2387734770028369,
+      "persistence": 0.115557540532231,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 436,
+      "name": "gp_0436",
+      "formula": "partial[mid_price](((trade_imbalance_5 + ofi_z_20) / (mid_price / flow_price_efficiency_z_5)))",
+      "tree": {
+        "op": "partial",
+        "wrt": 25,
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "bin",
+            "f": "add",
+            "a": {
+              "op": "var",
+              "idx": 7
+            },
+            "b": {
+              "op": "var",
+              "idx": 17
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 25
+            },
+            "b": {
+              "op": "var",
+              "idx": 24
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.23143452207419335,
+      "persistence": 0.103470014512811,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 437,
+      "name": "gp_0437",
+      "formula": "(partial[trade_imbalance_5]((raw__depth_log_10 / trade_imbalance_5)) / (raw__depth_imbalance_14 / mid_price))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "partial",
+          "wrt": 7,
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 47
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 54
+          },
+          "b": {
+            "op": "var",
+            "idx": 25
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.2302869378099125,
+      "persistence": 0.10018115344828368,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 440,
+      "name": "gp_0440",
+      "formula": "(partial[trade_imbalance_5]((raw__trade_activity_log / trade_imbalance_5)) * ((raw__signed_trade_flow / buy_notional_z_5) - (spread_bps_z / flow_price_efficiency_z_5)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "partial",
+          "wrt": 7,
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 68
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 69
+            },
+            "b": {
+              "op": "var",
+              "idx": 10
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 12
+            },
+            "b": {
+              "op": "var",
+              "idx": 24
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 12,
+      "height": 4,
+      "novelty": 0.22773723662938095,
+      "persistence": 0.11681572275164855,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 450,
+      "name": "gp_0450",
+      "formula": "(rollstd[5]((raw__mid_return / flow_price_efficiency_z_5)) * (rollstd[20](raw__top_depth_log) - (raw__top_depth_log / trade_imbalance_5)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "tmp",
+          "f": "roll_std",
+          "w": 5,
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 26
+            },
+            "b": {
+              "op": "var",
+              "idx": 24
+            }
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "tmp",
+            "f": "roll_std",
+            "w": 20,
+            "a": {
+              "op": "var",
+              "idx": 29
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 29
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 11,
+      "height": 4,
+      "novelty": 0.2096890005671268,
+      "persistence": 0.13031714930236082,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 451,
+      "name": "gp_0451",
+      "formula": "rollstd[5](((raw__signed_trade_flow / buy_notional_z_5) - (spread_bps_z / flow_price_efficiency_z_5)))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 5,
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 69
+            },
+            "b": {
+              "op": "var",
+              "idx": 10
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 12
+            },
+            "b": {
+              "op": "var",
+              "idx": 24
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.2095833159281123,
+      "persistence": 0.5144684490083903,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 457,
+      "name": "gp_0457",
+      "formula": "(partial[trade_imbalance_5]((raw__top_depth_log / trade_imbalance_5)) / raw__depth_log_2)",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "partial",
+          "wrt": 7,
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 29
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          }
+        },
+        "b": {
+          "op": "var",
+          "idx": 31
+        }
+      },
+      "level": 3,
+      "size": 6,
+      "height": 4,
+      "novelty": 0.2007708399009559,
+      "persistence": 0.14444642923829307,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 461,
+      "name": "gp_0461",
+      "formula": "rollstd[10](((raw__signed_trade_flow / trade_imbalance_5) - queue_imbalance))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 10,
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 69
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "var",
+            "idx": 13
+          }
+        }
+      },
+      "level": 3,
+      "size": 6,
+      "height": 4,
+      "novelty": 0.1973448869870177,
+      "persistence": 0.30526870598387496,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 463,
+      "name": "gp_0463",
+      "formula": "(rollmean[20](raw__top_depth_log) * partial[spread_bps_z](sqrt(spread_bps_z)))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "tmp",
+          "f": "roll_mean",
+          "w": 20,
+          "a": {
+            "op": "var",
+            "idx": 29
+          }
+        },
+        "b": {
+          "op": "partial",
+          "wrt": 12,
+          "a": {
+            "op": "un",
+            "f": "sqrt",
+            "a": {
+              "op": "var",
+              "idx": 12
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 6,
+      "height": 4,
+      "novelty": 0.19514466685361864,
+      "persistence": 0.17342382437531786,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 471,
+      "name": "gp_0471",
+      "formula": "(((raw__spread_bps / trade_imbalance_5) - (raw__depth_imbalance_15 / mid_price)) / (raw__depth_log_7 / buy_notional_z_5))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 27
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 56
+            },
+            "b": {
+              "op": "var",
+              "idx": 25
+            }
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 41
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        }
+      },
+      "level": 3,
+      "size": 11,
+      "height": 4,
+      "novelty": 0.191605453083997,
+      "persistence": 0.12303403734049446,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 484,
+      "name": "gp_0484",
+      "formula": "(((ofi_z_20 - trade_imbalance_5) / buy_notional_z_5) / (bid_depth_change_z_5 / trade_imbalance_5))",
+      "tree": {
+        "op": "bin",
+        "f": "div",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "bin",
+            "f": "sub",
+            "a": {
+              "op": "var",
+              "idx": 17
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "var",
+            "idx": 10
+          }
+        },
+        "b": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "var",
+            "idx": 22
+          },
+          "b": {
+            "op": "var",
+            "idx": 7
+          }
+        }
+      },
+      "level": 3,
+      "size": 9,
+      "height": 4,
+      "novelty": 0.17791032975775112,
+      "persistence": 0.11856109490991319,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 489,
+      "name": "gp_0489",
+      "formula": "lag[20](cos((price_close / buy_notional_z_5)))",
+      "tree": {
+        "op": "tmp",
+        "f": "lag",
+        "w": 20,
+        "a": {
+          "op": "un",
+          "f": "cos",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 0
+            },
+            "b": {
+              "op": "var",
+              "idx": 10
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 5,
+      "height": 4,
+      "novelty": 0.1701232095688361,
+      "persistence": 0.20926806380724092,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 493,
+      "name": "gp_0493",
+      "formula": "(price_close * ((raw__signed_trade_flow / trade_imbalance_5) - queue_imbalance))",
+      "tree": {
+        "op": "bin",
+        "f": "mul",
+        "a": {
+          "op": "var",
+          "idx": 0
+        },
+        "b": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 69
+            },
+            "b": {
+              "op": "var",
+              "idx": 7
+            }
+          },
+          "b": {
+            "op": "var",
+            "idx": 13
+          }
+        }
+      },
+      "level": 3,
+      "size": 7,
+      "height": 4,
+      "novelty": 0.1655030828777887,
+      "persistence": 0.11075919202677226,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 502,
+      "name": "gp_0502",
+      "formula": "cos(((raw__signed_trade_flow / buy_notional_z_5) / htf_rsi_2))",
+      "tree": {
+        "op": "un",
+        "f": "cos",
+        "a": {
+          "op": "bin",
+          "f": "div",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 69
+            },
+            "b": {
+              "op": "var",
+              "idx": 10
+            }
+          },
+          "b": {
+            "op": "var",
+            "idx": 1
+          }
+        }
+      },
+      "level": 3,
+      "size": 6,
+      "height": 4,
+      "novelty": 0.15100491356726364,
+      "persistence": 0.24995582617394835,
+      "mi_stat": 0.0
+    },
+    {
+      "id": 504,
+      "name": "gp_0504",
+      "formula": "rollstd[10](((raw__depth_imbalance_19 / raw__depth_log_15) - (price_close / htf_rsi_2)))",
+      "tree": {
+        "op": "tmp",
+        "f": "roll_std",
+        "w": 10,
+        "a": {
+          "op": "bin",
+          "f": "sub",
+          "a": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 64
+            },
+            "b": {
+              "op": "var",
+              "idx": 57
+            }
+          },
+          "b": {
+            "op": "bin",
+            "f": "div",
+            "a": {
+              "op": "var",
+              "idx": 0
+            },
+            "b": {
+              "op": "var",
+              "idx": 1
+            }
+          }
+        }
+      },
+      "level": 3,
+      "size": 8,
+      "height": 4,
+      "novelty": 0.14528531411610013,
+      "persistence": 0.3229803939387404,
+      "mi_stat": 0.0
+    }
+  ],
+  "normalization": {
+    "normalization_window": 500,
+    "normalization_min_periods": 50,
+    "clip_z": 8.0
+  }
+}

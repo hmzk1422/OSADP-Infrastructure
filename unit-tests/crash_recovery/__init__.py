@@ -1,0 +1,1 @@
+"""Crash recovery: session restore after unexpected exit (OOM, crash, not 'q')."""

@@ -1,17 +1,18 @@
 //! Daily UTC RocksDB partitions.
 //!
-//! On-disk layout (one directory per UTC day, one RocksDB per kind/session):
+//! On-disk layout (one directory per UTC day):
 //!
 //! ```text
 //! <live_db>/
 //! ├── 2026-11-12/
-//! │   ├── telemetry/<session>/
-//! │   ├── portfolio/<session>/
-//! │   ├── trades/<session>/
+//! │   ├── telemetry/                    <- one RocksDB for the day
+//! │   ├── portfolio/<strategy@asset>/   <- one RocksDB per instance
+//! │   ├── trades/aggregate/             <- one RocksDB for the day's trades
+//! │   ├── trades/<strategy@asset>/      <- one RocksDB per instance
 //! │   └── .sealed                 <- written by `db seal-days`, never by a writer
 //! ├── 2026-11-13/                 <- today (live; never archived)
-//! └── current_session             <- TUI session marker, unchanged
 //! ```
+//! Session markers and playback/capture artifacts live outside `<live_db>`.
 //!
 //! This is *daily partitioning of separate RocksDB instances*, not in-process
 //! MVCC snapshots. A [`RollingDb`] is owned by exactly one writer thread. All
@@ -127,12 +128,17 @@ fn valid_session(session: &str) -> bool {
         && session != ".."
         && session
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '@'))
 }
 
-/// `<root>/<day>/<kind>/<session>`
+/// Daily store path. Telemetry is one database per day; portfolio and trades
+/// are partitioned by a strategy-instance or aggregate store name.
 pub fn db_path(root: &Path, day: &str, kind: DbKind, session: &str) -> PathBuf {
-    root.join(day).join(kind.dir_name()).join(session)
+    let kind_dir = root.join(day).join(kind.dir_name());
+    match kind {
+        DbKind::Telemetry => kind_dir,
+        DbKind::Portfolio | DbKind::Trades => kind_dir.join(session),
+    }
 }
 
 /// All day directories under `root`, oldest first.
@@ -158,11 +164,15 @@ pub fn list_days(root: &Path) -> io::Result<Vec<String>> {
     Ok(days)
 }
 
-/// Every `<day>/<kind>/<session>` database directory inside one day.
+/// Every RocksDB directory inside one day, including legacy telemetry/session
+/// stores alongside the current single telemetry database.
 pub fn db_dirs_in_day(root: &Path, day: &str) -> io::Result<Vec<(DbKind, String, PathBuf)>> {
     let mut dirs = Vec::new();
     for kind in DbKind::ALL {
         let kind_dir = root.join(day).join(kind.dir_name());
+        if kind == DbKind::Telemetry && kind_dir.join("CURRENT").is_file() {
+            dirs.push((kind, String::new(), kind_dir.clone()));
+        }
         let entries = match fs::read_dir(&kind_dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
@@ -194,7 +204,8 @@ pub fn write_sealed(root: &Path, day: &str) -> io::Result<()> {
     fs::rename(&tmp, dir.join(SEALED_MARKER))
 }
 
-/// Seal every completed day (`day < today`) whose databases are all closed.
+/// Seal every completed day (`day < today`) whose three database kinds are
+/// present and all closed.
 ///
 /// `locked` reports whether a RocksDB directory is currently held open by some
 /// process (for example via an `fcntl` probe of its `LOCK` file). A day with any
@@ -218,7 +229,11 @@ pub fn seal_days(
             continue;
         }
         let dirs = db_dirs_in_day(root, &day)?;
-        if dirs.is_empty() || dirs.iter().any(|(_, _, path)| locked(path)) {
+        let present_kinds: std::collections::BTreeSet<_> =
+            dirs.iter().map(|(kind, _, _)| *kind).collect();
+        if DbKind::ALL.iter().any(|kind| !present_kinds.contains(kind))
+            || dirs.iter().any(|(_, _, path)| locked(path))
+        {
             continue;
         }
         write_sealed(root, &day)?;
@@ -315,9 +330,10 @@ impl<S: PartitionStore> RollingDb<S> {
         let path = db_path(root, &day, kind, session);
         let existed = path.is_dir();
         fs::create_dir_all(&path)?;
-        let current = Arc::new(S::open_at(&path).map_err(|e| store_error("open daily database", e))?);
+        let current =
+            Arc::new(S::open_at(&path).map_err(|e| store_error("open daily database", e))?);
 
-        if !existed {
+        if !existed && kind == DbKind::Portfolio {
             if let Some(previous_path) = latest_previous_path(root, &day, kind, session)? {
                 let seeded = S::open_at(&previous_path)
                     .map_err(|e| store_error("open previous day for carry-forward", e))
@@ -423,9 +439,11 @@ impl<S: PartitionStore> RollingDb<S> {
         };
 
         // Carry state at swap time, after the last write to the old day.
-        if let Err(error) = new_db.carry_forward_from(&self.current) {
-            self.next = Some((today.to_string(), new_db));
-            return Err(store_error("carry state forward at rollover", error));
+        if self.kind == DbKind::Portfolio {
+            if let Err(error) = new_db.carry_forward_from(&self.current) {
+                self.next = Some((today.to_string(), new_db));
+                return Err(store_error("carry state forward at rollover", error));
+            }
         }
         let flush_error = self.current.flush_all().err().map(|e| e.to_string());
 
@@ -523,6 +541,7 @@ mod tests {
                 return Err(format!("LOCK held: {}", path.display()));
             }
             fs::create_dir_all(path).map_err(|e| e.to_string())?;
+            fs::write(path.join("CURRENT"), "MANIFEST-000001\n").map_err(|e| e.to_string())?;
             OPEN_COUNT.fetch_add(1, Ordering::SeqCst);
             Ok(Self {
                 path: path.to_path_buf(),
@@ -589,6 +608,61 @@ mod tests {
     }
 
     #[test]
+    fn daily_store_paths_match_the_live_db_layout() {
+        let root = Path::new("live_db");
+        assert_eq!(
+            db_path(root, "2026-11-12", DbKind::Telemetry, "session_1"),
+            root.join("2026-11-12").join("telemetry")
+        );
+        assert_eq!(
+            db_path(root, "2026-11-12", DbKind::Portfolio, "ofmr@btcusdt"),
+            root.join("2026-11-12")
+                .join("portfolio")
+                .join("ofmr@btcusdt")
+        );
+        assert_eq!(
+            db_path(root, "2026-11-12", DbKind::Trades, "aggregate"),
+            root.join("2026-11-12").join("trades").join("aggregate")
+        );
+        assert!(valid_session("ofmr@btcusdt"));
+        assert!(!valid_session("../outside"));
+    }
+
+    #[test]
+    fn day_listing_includes_direct_telemetry_and_dynamic_trade_stores() {
+        let root = temp_root("layout");
+        let day = "2026-11-12";
+        let telemetry = db_path(&root, day, DbKind::Telemetry, "unused");
+        fs::create_dir_all(&telemetry).unwrap();
+        fs::write(telemetry.join("CURRENT"), "MANIFEST-000001\n").unwrap();
+        for (kind, store) in [
+            (DbKind::Portfolio, "ofmr@btcusdt"),
+            (DbKind::Portfolio, "ofmr@ethusdt"),
+            (DbKind::Trades, "aggregate"),
+            (DbKind::Trades, "ofmr@btcusdt"),
+        ] {
+            fs::create_dir_all(db_path(&root, day, kind, store)).unwrap();
+        }
+
+        let stores = db_dirs_in_day(&root, day).unwrap();
+        assert_eq!(stores.len(), 5);
+        assert!(stores.iter().any(|(kind, name, path)| {
+            *kind == DbKind::Telemetry && name.is_empty() && path == &telemetry
+        }));
+        assert!(
+            stores
+                .iter()
+                .any(|(kind, name, _)| { *kind == DbKind::Trades && name == "aggregate" })
+        );
+        assert!(
+            stores
+                .iter()
+                .any(|(kind, name, _)| { *kind == DbKind::Portfolio && name == "ofmr@ethusdt" })
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn rollover_cleanly_separates_days_and_keeps_all_three_folders() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         reset_globals();
@@ -620,7 +694,12 @@ mod tests {
             for kind in DbKind::ALL {
                 let data = fs::read_to_string(db_path(&root, day, kind, "run1").join("data"))
                     .unwrap_or_else(|_| panic!("{day}/{} missing", kind.dir_name()));
-                assert_eq!(data, expected, "{day}/{} must hold only its own day", kind.dir_name());
+                assert_eq!(
+                    data,
+                    expected,
+                    "{day}/{} must hold only its own day",
+                    kind.dir_name()
+                );
             }
         }
         let _ = fs::remove_dir_all(&root);
@@ -632,7 +711,8 @@ mod tests {
         reset_globals();
         let root = temp_root("preopen");
         let mut db =
-            RollingDb::<FakeStore>::open(&root, DbKind::Trades, "run1", BEFORE_MIDNIGHT - 300).unwrap();
+            RollingDb::<FakeStore>::open(&root, DbKind::Trades, "run1", BEFORE_MIDNIGHT - 300)
+                .unwrap();
 
         db.tick(BEFORE_MIDNIGHT - 200).unwrap();
         assert!(
@@ -660,12 +740,15 @@ mod tests {
         reset_globals();
         let root = temp_root("carry");
         let mut db =
-            RollingDb::<FakeStore>::open(&root, DbKind::Portfolio, "run1", BEFORE_MIDNIGHT - 600).unwrap();
+            RollingDb::<FakeStore>::open(&root, DbKind::Portfolio, "run1", BEFORE_MIDNIGHT - 600)
+                .unwrap();
         db.current().put("runtime_state", "open long 1.5 BTC");
         db.tick(MIDNIGHT).unwrap().expect("roll");
         assert_eq!(
-            fs::read_to_string(db_path(&root, "2026-11-13", DbKind::Portfolio, "run1").join("runtime_state"))
-                .unwrap(),
+            fs::read_to_string(
+                db_path(&root, "2026-11-13", DbKind::Portfolio, "run1").join("runtime_state")
+            )
+            .unwrap(),
             "open long 1.5 BTC",
             "OFMR recovery state must not stay behind in an archivable day"
         );
@@ -673,11 +756,14 @@ mod tests {
 
         // Restart two days later: today's DB does not exist, newest earlier day seeds it.
         let later = MIDNIGHT + 2 * SECONDS_PER_DAY;
-        let restarted = RollingDb::<FakeStore>::open(&root, DbKind::Portfolio, "run1", later).unwrap();
+        let restarted =
+            RollingDb::<FakeStore>::open(&root, DbKind::Portfolio, "run1", later).unwrap();
         assert_eq!(restarted.current_day(), "2026-11-15");
         assert_eq!(
-            fs::read_to_string(db_path(&root, "2026-11-15", DbKind::Portfolio, "run1").join("runtime_state"))
-                .unwrap(),
+            fs::read_to_string(
+                db_path(&root, "2026-11-15", DbKind::Portfolio, "run1").join("runtime_state")
+            )
+            .unwrap(),
             "open long 1.5 BTC"
         );
         drop(restarted);
@@ -689,13 +775,22 @@ mod tests {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         reset_globals();
         let root = temp_root("seedfail");
-        let holder =
-            RollingDb::<FakeStore>::open(&root, DbKind::Trades, "run1", BEFORE_MIDNIGHT - 600).unwrap();
+        let holder = RollingDb::<FakeStore>::open(
+            &root,
+            DbKind::Portfolio,
+            "ofmr@btcusdt",
+            BEFORE_MIDNIGHT - 600,
+        )
+        .unwrap();
         // The previous day is still held by another process: cannot seed.
-        let error = RollingDb::<FakeStore>::open(&root, DbKind::Trades, "run1", MIDNIGHT + 5);
-        assert!(error.is_err(), "must fail closed rather than start without state");
+        let error =
+            RollingDb::<FakeStore>::open(&root, DbKind::Portfolio, "ofmr@btcusdt", MIDNIGHT + 5);
         assert!(
-            !db_path(&root, "2026-11-13", DbKind::Trades, "run1").exists(),
+            error.is_err(),
+            "must fail closed rather than start without state"
+        );
+        assert!(
+            !db_path(&root, "2026-11-13", DbKind::Portfolio, "ofmr@btcusdt").exists(),
             "a failed seed must not leave a day directory that looks complete"
         );
         drop(holder);
@@ -707,13 +802,18 @@ mod tests {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         reset_globals();
         let root = temp_root("rollfail");
-        let mut db = RollingDb::<FakeStore>::open(&root, DbKind::Telemetry, "run1", BEFORE_MIDNIGHT - 600)
-            .unwrap()
-            .with_retry_after(Duration::ZERO);
+        let mut db =
+            RollingDb::<FakeStore>::open(&root, DbKind::Telemetry, "run1", BEFORE_MIDNIGHT - 600)
+                .unwrap()
+                .with_retry_after(Duration::ZERO);
         *FAIL_OPEN_SUBSTR.lock().unwrap() = "2026-11-13".into();
 
         assert!(db.tick(MIDNIGHT).is_err());
-        assert_eq!(db.current_day(), "2026-11-12", "old DB stays current on failure");
+        assert_eq!(
+            db.current_day(),
+            "2026-11-12",
+            "old DB stays current on failure"
+        );
         db.current().append("still-writing");
 
         FAIL_OPEN_SUBSTR.lock().unwrap().clear();
@@ -730,21 +830,39 @@ mod tests {
         let root = temp_root("seal");
         for day in ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"] {
             for kind in DbKind::ALL {
-                fs::create_dir_all(db_path(&root, day, kind, "run1")).unwrap();
+                let path = db_path(&root, day, kind, "run1");
+                fs::create_dir_all(&path).unwrap();
+                if kind == DbKind::Telemetry {
+                    fs::write(path.join("CURRENT"), "MANIFEST-000001\n").unwrap();
+                }
             }
         }
         fs::create_dir_all(root.join("2026-11-08")).unwrap(); // empty day: ignored
         // 11-10 still has a live writer (lock held).
-        let held = FakeStore::open_at(&db_path(&root, "2026-11-10", DbKind::Trades, "run1")).unwrap();
+        let held =
+            FakeStore::open_at(&db_path(&root, "2026-11-10", DbKind::Trades, "run1")).unwrap();
 
         let sealed = seal_days(&root, "2026-11-12", lock_held).unwrap();
-        assert_eq!(sealed, vec!["2026-11-09".to_string(), "2026-11-11".to_string()]);
-        assert!(!is_sealed(&root, "2026-11-10"), "locked day must stay unsealed");
-        assert!(!is_sealed(&root, "2026-11-12"), "today must never be sealed");
+        assert_eq!(
+            sealed,
+            vec!["2026-11-09".to_string(), "2026-11-11".to_string()]
+        );
+        assert!(
+            !is_sealed(&root, "2026-11-10"),
+            "locked day must stay unsealed"
+        );
+        assert!(
+            !is_sealed(&root, "2026-11-12"),
+            "today must never be sealed"
+        );
         assert!(!is_sealed(&root, "2026-11-08"), "empty day is not sealed");
 
         // Idempotent, and picks up the day once its writer closes.
-        assert!(seal_days(&root, "2026-11-12", lock_held).unwrap().is_empty());
+        assert!(
+            seal_days(&root, "2026-11-12", lock_held)
+                .unwrap()
+                .is_empty()
+        );
         drop(held);
         assert_eq!(
             seal_days(&root, "2026-11-12", lock_held).unwrap(),
@@ -766,8 +884,13 @@ mod tests {
         reset_globals();
         let root = temp_root("detached");
         let clock = Arc::new(AtomicI64::new(BEFORE_MIDNIGHT - 20)); // 23:59:10
-        let mut rolling =
-            RollingDb::<FakeStore>::open(&root, DbKind::Trades, "run1", clock.load(Ordering::SeqCst)).unwrap();
+        let mut rolling = RollingDb::<FakeStore>::open(
+            &root,
+            DbKind::Trades,
+            "run1",
+            clock.load(Ordering::SeqCst),
+        )
+        .unwrap();
         OPEN_DELAY_MS.store(250, Ordering::SeqCst); // pre-open of the 13th is slow
 
         let (tx, rx) = sync_channel::<(i64, u32)>(4096);
@@ -777,7 +900,9 @@ mod tests {
                 match rx.recv_timeout(Duration::from_millis(50)) {
                     Ok((virtual_time, sequence)) => {
                         let _ = rolling.tick(virtual_time);
-                        rolling.current().append(&format!("{virtual_time}:{sequence}"));
+                        rolling
+                            .current()
+                            .append(&format!("{virtual_time}:{sequence}"));
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                         let _ = rolling.tick(writer_clock.load(Ordering::SeqCst));
@@ -794,7 +919,8 @@ mod tests {
             let virtual_time = BEFORE_MIDNIGHT - 20 + (sequence as i64 * 70 / total as i64);
             clock.store(virtual_time, Ordering::SeqCst);
             let started = Instant::now();
-            tx.try_send((virtual_time, sequence)).expect("queue must never be full here");
+            tx.try_send((virtual_time, sequence))
+                .expect("queue must never be full here");
             max_send = max_send.max(started.elapsed());
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -808,16 +934,24 @@ mod tests {
 
         let mut seen = 0u32;
         for (day, expect_before_midnight) in [("2026-11-12", true), ("2026-11-13", false)] {
-            let data = fs::read_to_string(db_path(&root, day, DbKind::Trades, "run1").join("data")).unwrap();
+            let data = fs::read_to_string(db_path(&root, day, DbKind::Trades, "run1").join("data"))
+                .unwrap();
             let mut last = -1i64;
             for line in data.lines() {
                 let (time, sequence) = line.split_once(':').unwrap();
                 let time: i64 = time.parse().unwrap();
                 let sequence: i64 = sequence.parse().unwrap();
-                assert!(sequence > last, "records must stay in order across the swap");
+                assert!(
+                    sequence > last,
+                    "records must stay in order across the swap"
+                );
                 last = sequence;
                 seen += 1;
-                assert_eq!(time < MIDNIGHT, expect_before_midnight, "record in wrong day: {line}");
+                assert_eq!(
+                    time < MIDNIGHT,
+                    expect_before_midnight,
+                    "record in wrong day: {line}"
+                );
             }
         }
         assert_eq!(seen, total, "no record may be lost across the rollover");

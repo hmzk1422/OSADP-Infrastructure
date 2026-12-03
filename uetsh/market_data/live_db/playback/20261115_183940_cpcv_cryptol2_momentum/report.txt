@@ -1,0 +1,9 @@
+Playback report: cpcv
+Strategy: momentum baseline
+Paths run: 6; rejected: 0; folds/combinations: 6
+Correlation limit: |rho| <= 1.000
+Cumulative return: -0.006255 +- [CVaR05 -0.012478, CVaR95 -0.000991]
+Average expectancy per trade: -8.002112 +- [CVaR05 -12.325262, CVaR95 -1.614300]
+MDD: 0.010554 +- [CVaR05 0.005689, CVaR95 0.016152]
+Sortino: -2.904157 +- [CVaR05 -5.379417, CVaR95 -0.605007]
+Total trades: 47

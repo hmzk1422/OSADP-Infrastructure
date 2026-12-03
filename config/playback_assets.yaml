@@ -1,0 +1,14 @@
+mode: playback
+assets:
+  - symbol: btcusdt
+    start_date: "2025-07-01"
+    end_date: "2025-07-02"
+  - symbol: ethusdt
+    start_date: "2025-07-01"
+    end_date: "2025-07-02"
+chunk_size: 2000
+batch_size: 5000
+bar_seconds: 0.0
+fee_bps: 4.0
+starting_capital: 10000.0
+live_display: true

@@ -1,0 +1,8 @@
+Playback report: purged_walk_forward
+Strategy: OFMR (ofmr@pwf)
+Paths run: 1; rejected: 0; folds/combinations: 1
+Cumulative return: -0.000533 +- [CVaR05 -0.000533, CVaR95 -0.000533]
+Average expectancy per trade: -0.266667 R +- [CVaR05 -0.266667 R, CVaR95 -0.266667 R]
+MDD: 0.000533 +- [CVaR05 0.000533, CVaR95 0.000533]
+Sortino: -1.000000 +- [CVaR05 -1.000000, CVaR95 -1.000000]
+Total trades: 1

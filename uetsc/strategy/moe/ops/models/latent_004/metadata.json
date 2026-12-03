@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "created_utc": "2026-10-17T06:20:23Z",
+  "latent_id": "latent_004",
+  "model_file": "tb_regressor.onnx",
+  "gp_features_file": "gp_features.json",
+  "model": {
+    "kind": "tb_regressor",
+    "format": "onnx",
+    "input_name": "features",
+    "input_dtype": "float32",
+    "input_shape": [
+      null,
+      20
+    ],
+    "output_name": "excursion_r",
+    "output_dtype": "float32",
+    "output_columns": [
+      "MFE_R",
+      "MAE_R"
+    ],
+    "output_note": "excursions in R units (multiples of rr_unit); not price fractions"
+  },
+  "horizons": [
+    "1s",
+    "5s",
+    "10s",
+    "20s",
+    "40s",
+    "60s",
+    "2min",
+    "3min",
+    "4min",
+    "5min"
+  ],
+  "input_features": [
+    {
+      "name": "pred__1s",
+      "kind": "pred",
+      "horizon": "1s",
+      "formula": "horizon_model.pred[1s] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__5s",
+      "kind": "pred",
+      "horizon": "5s",
+      "formula": "horizon_model.pred[5s] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__10s",
+      "kind": "pred",
+      "horizon": "10s",
+      "formula": "horizon_model.pred[10s] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__20s",
+      "kind": "pred",
+      "horizon": "20s",
+      "formula": "horizon_model.pred[20s] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__40s",
+      "kind": "pred",
+      "horizon": "40s",
+      "formula": "horizon_model.pred[40s] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__60s",
+      "kind": "pred",
+      "horizon": "60s",
+      "formula": "horizon_model.pred[60s] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__2min",
+      "kind": "pred",
+      "horizon": "2min",
+      "formula": "horizon_model.pred[2min] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__3min",
+      "kind": "pred",
+      "horizon": "3min",
+      "formula": "horizon_model.pred[3min] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__4min",
+      "kind": "pred",
+      "horizon": "4min",
+      "formula": "horizon_model.pred[4min] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "pred__5min",
+      "kind": "pred",
+      "horizon": "5min",
+      "formula": "horizon_model.pred[5min] from gp_features.json (inputs: its gp features)"
+    },
+    {
+      "name": "err__1s",
+      "kind": "err",
+      "horizon": "1s",
+      "formula": "err[1s] = realized future_return[1s] - pred[1s] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[1s]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__5s",
+      "kind": "err",
+      "horizon": "5s",
+      "formula": "err[5s] = realized future_return[5s] - pred[5s] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[5s]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__10s",
+      "kind": "err",
+      "horizon": "10s",
+      "formula": "err[10s] = realized future_return[10s] - pred[10s] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[10s]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__20s",
+      "kind": "err",
+      "horizon": "20s",
+      "formula": "err[20s] = realized future_return[20s] - pred[20s] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[20s]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__40s",
+      "kind": "err",
+      "horizon": "40s",
+      "formula": "err[40s] = realized future_return[40s] - pred[40s] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[40s]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__60s",
+      "kind": "err",
+      "horizon": "60s",
+      "formula": "err[60s] = realized future_return[60s] - pred[60s] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[60s]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__2min",
+      "kind": "err",
+      "horizon": "2min",
+      "formula": "err[2min] = realized future_return[2min] - pred[2min] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[2min]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__3min",
+      "kind": "err",
+      "horizon": "3min",
+      "formula": "err[3min] = realized future_return[3min] - pred[3min] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[3min]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__4min",
+      "kind": "err",
+      "horizon": "4min",
+      "formula": "err[4min] = realized future_return[4min] - pred[4min] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[4min]) is <= now; 0.0 until one has elapsed"
+    },
+    {
+      "name": "err__5min",
+      "kind": "err",
+      "horizon": "5min",
+      "formula": "err[5min] = realized future_return[5min] - pred[5min] of the SAME latent, taken from the most recent prediction whose endpoint (future_timestamp[5min]) is <= now; 0.0 until one has elapsed"
+    }
+  ],
+  "nan_policy": "non-finite input feature is replaced by 0.0 (same as tb_regressor training)",
+  "barrier": {
+    "side": 1,
+    "horizon_bars": 30,
+    "price_col": "price_close",
+    "high_col": null,
+    "low_col": null,
+    "barrier_size": 1.0,
+    "tp_size": 1.0,
+    "rr_unit": {
+      "formula": "U_t = rolling_std(simple_returns(price_col), window=rr_window, ddof=0, min_periods=max(2, rr_window // 3)) * sqrt_horizon  (rr_col replaces the rolling std if set)",
+      "rr_window": 60,
+      "rr_col": null,
+      "sqrt_horizon": 5.477225575051661
+    },
+    "sl_width": "MAE_R * U_t * barrier_size   (fraction of entry price)",
+    "tp_width": "MFE_R * U_t * barrier_size * tp_size   (fraction of entry price)",
+    "levels_long": "tp = p * (1 + tp_width); sl = p * (1 - sl_width); stop wins ties; timeout after horizon_bars",
+    "source": "models.py loss_function / tp_function defaults"
+  },
+  "n_fit_rows": 12056,
+  "onnx_parity": {
+    "checked": true,
+    "rows": 2010,
+    "max_rel_err": 8.228685356994043e-07
+  },
+  "sha256": {
+    "gp_features.json": "1d138cd9d9cda32a8f55659dacd3b4686fa598d0e162ee30f33a625421763d8c",
+    "tb_regressor.onnx": "76cc6a5b3af8c8b8570cf331e0300e829b5812f0855d36d3ba5369c3244f93f1"
+  }
+}

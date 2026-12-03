@@ -12,12 +12,14 @@ use arrow::record_batch::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use uets::core::feature::FeatureRow;
 use uets::core::strategy::{Decision, MarketState, Position};
-use uets::live_strategy::ofmr::{
+use uets::strategy::ofmr::{
     features::OfmrFeatures,
     settings::Settings,
-    strategy::{OfmrStrategy, barrier_fractions_from_features},
+    strategy::{
+        OfmrStrategy, execution_barrier_fractions_from_features,
+    },
 };
-use uets::live_strategy::{ComputeFeatures, StateBuilder};
+use uets::strategy::{ComputeFeatures, StateBuilder};
 use uets_trades::playback::crypto_l2::{
     EventType, MergedRow, load_merged_parquet, prepare_playback,
 };
@@ -150,11 +152,11 @@ fn parity_update(
                 position: Position::Flat,
                 sequence: timestamp_ms.div_euclid(1_000) as u64,
             };
-            if strategy.decide(&market) != Decision::EnterLong {
+            if strategy.strategy(&market) != Decision::EnterLong {
                 return (0, 0.0);
             }
-            let (stop_fraction, _) = barrier_fractions_from_features(features);
-            let stop_fraction = stop_fraction.max(settings.trade.stop_loss_bps / 10_000.0);
+            let (stop_fraction, _) =
+                execution_barrier_fractions_from_features(features, settings);
             state.position = Position::Long;
             state.entry_price = price;
             state.entry_timestamp_ms = timestamp_ms;
@@ -163,11 +165,10 @@ fn parity_update(
         }
         Position::Long => {
             let entry_price = state.entry_price;
-            let (raw_stop_fraction, target_fraction) = barrier_fractions_from_features(features);
-            let stop_price = (entry_price * (1.0 - raw_stop_fraction))
-                .max(entry_price * (1.0 - settings.trade.stop_loss_bps / 10_000.0));
-            let target_price = (entry_price * (1.0 + target_fraction * 10.0))
-                .min(entry_price * (1.0 + settings.trade.take_profit_bps / 10_000.0));
+            let (stop_fraction, target_fraction) =
+                execution_barrier_fractions_from_features(features, settings);
+            let stop_price = entry_price * (1.0 - stop_fraction);
+            let target_price = entry_price * (1.0 + target_fraction);
             let barrier_hit = price <= stop_price || price >= target_price;
             let timeout = timestamp_ms - state.entry_timestamp_ms
                 > settings.feature.htf_timeframe_secs as i64 * 1_000;
@@ -178,7 +179,7 @@ fn parity_update(
                 state.last_exit_time_ms = timestamp_ms;
                 (2, 0.0)
             } else {
-                (0, raw_stop_fraction)
+                (0, stop_fraction)
             }
         }
         Position::Short => (0, 0.0),
@@ -431,7 +432,7 @@ fn evaluate_state_space_fold(
             position: Position::Flat,
             sequence: candidate_time_ms.max(0) as u64,
         };
-        let side = match fold.strategy.decide(&market) {
+        let side = match fold.strategy.strategy(&market) {
             Decision::EnterLong => 1.0,
             Decision::EnterShort => -1.0,
             _ => continue,
@@ -715,7 +716,6 @@ fn run_state_space(
     {
         return Err("invalid state-space playback capital, fees, or annualization periods".into());
     }
-    println!("fold,cumulative_return,expectancy_per_trade,max_drawdown,sortino,trades");
     for (index, model) in models.iter().enumerate() {
         let metrics = evaluate_state_space_fold(
             &rows,
@@ -728,15 +728,14 @@ fn run_state_space(
             fee_bps,
             periods_per_year,
         )?;
-        println!(
-            "{},{},{},{},{},{}",
-            index + 1,
-            metrics.cumulative_return,
-            metrics.expectancy_per_trade,
-            metrics.max_drawdown,
-            metrics.sortino,
-            metrics.trades
-        );
+        println!("{}", serde_json::json!({
+            "fold": index + 1,
+            "cumulative_return": metrics.cumulative_return,
+            "expectancy_per_trade": metrics.expectancy_per_trade,
+            "max_drawdown": metrics.max_drawdown,
+            "sortino": metrics.sortino,
+            "trades": metrics.trades,
+        }));
     }
     Ok(())
 }
@@ -920,7 +919,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--output" => {
                 output_path = Some(PathBuf::from(
-                    args.next().ok_or("--output requires a CSV path")?,
+                    args.next().ok_or("--output requires a JSONL path")?,
                 ));
             }
             "--model" => {
@@ -1093,9 +1092,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let emit_stdout = output_path.is_none();
     let parity_mode = !emit_stdout;
-    if emit_stdout {
-        println!("symbol,fold,timestamp_ms,price,position,risk_fraction");
-    }
     let mut parity_output = if let Some(path) = output_path {
         if let Some(parent) = path
             .parent()
@@ -1103,13 +1099,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         {
             fs::create_dir_all(parent)?;
         }
-        let mut writer = BufWriter::new(File::create(&path)?);
-        write!(writer, "timestamp_ms,price,decision,position,risk_fraction")?;
-        for index in 0..15 {
-            write!(writer, ",Column_{index}")?;
-        }
-        writeln!(writer)?;
-        Some(writer)
+        Some(BufWriter::new(File::create(&path)?))
     } else {
         None
     };
@@ -1221,12 +1211,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             sequence: second as u64,
                         };
                         let decision = if bar_exit_price.is_none() {
-                            models[fold_index].strategy.decide(&state)
+                            models[fold_index].strategy.strategy(&state)
                         } else {
                             Decision::Hold
                         };
                         let (stop_fraction, target_fraction) =
-                            barrier_fractions_from_features(&computed);
+                            execution_barrier_fractions_from_features(&computed, &settings);
                         let entry_allowed = computed
                             .get("Column_5")
                             .is_some_and(|rsi| rsi < settings.trade.rsi_filter_threshold);
@@ -1276,11 +1266,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Position::Short => -1,
                     };
                     if emit_stdout {
-                        println!(
-                            "{symbol},{},{},{report_price},{side},{risk}",
-                            fold_index + 1,
-                            bar_second * 1_000
-                        );
+                        println!("{}", serde_json::json!({
+                            "symbol": symbol,
+                            "fold": fold_index + 1,
+                            "timestamp_ms": bar_second * 1_000,
+                            "price": report_price,
+                            "position": side,
+                            "risk_fraction": risk,
+                        }));
                     }
                     if let Some(writer) = parity_output.as_mut() {
                         write_parity_row(
@@ -1341,7 +1334,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(value) = row.is_buyer_maker {
                 raw.insert("is_buyer_maker", if value { 1.0 } else { 0.0 });
             }
-            let computed = features.compute(&raw).map_err(|error| {
+            let computed = features.compute_features(&raw).map_err(|error| {
                 format!("OFMR feature computation failed for {symbol}: {error}")
             })?;
             let Some((bid, ask)) = last_bid_price.zip(last_ask_price) else {
@@ -1429,14 +1422,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     sequence: second as u64,
                 };
                 let decision = if bar_exit_price.is_none() {
-                    models[fold_index].strategy.decide(&state)
+                    models[fold_index].strategy.strategy(&state)
                 } else {
                     Decision::Hold
                 };
                 let entry_allowed = computed
                     .get("Column_5")
                     .is_some_and(|rsi| rsi < settings.trade.rsi_filter_threshold);
-                let (stop_fraction, target_fraction) = barrier_fractions_from_features(&computed);
+                let (stop_fraction, target_fraction) =
+                    execution_barrier_fractions_from_features(&computed, &settings);
                 let barrier_allowed = (settings.trade.min_barrier_pct
                     ..=settings.trade.max_barrier_pct)
                     .contains(&stop_fraction);
@@ -1476,11 +1470,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Position::Short => -1,
             };
             if emit_stdout {
-                println!(
-                    "{symbol},{},{},{report_price},{side},{risk}",
-                    fold_index + 1,
-                    second * 1_000
-                );
+                println!("{}", serde_json::json!({
+                    "symbol": symbol,
+                    "fold": fold_index + 1,
+                    "timestamp_ms": second * 1_000,
+                    "price": report_price,
+                    "position": side,
+                    "risk_fraction": risk,
+                }));
             }
             if let Some(writer) = parity_output.as_mut() {
                 write_parity_row(
@@ -1546,15 +1543,21 @@ fn write_parity_row(
     risk_fraction: f64,
     features: &FeatureRow,
 ) -> Result<(), std::io::Error> {
-    write!(
-        writer,
-        "{timestamp_ms},{price},{decision},{position},{risk_fraction}"
-    )?;
+    let mut row = serde_json::json!({
+        "timestamp_ms": timestamp_ms,
+        "price": price,
+        "decision": decision,
+        "position": position,
+        "risk_fraction": risk_fraction,
+    });
     for index in 0..15 {
         let value = features.get(&format!("Column_{index}")).unwrap_or(0.0);
-        write!(writer, ",{value}")?;
+        row.as_object_mut()
+            .expect("parity row is a JSON object")
+            .insert(format!("Column_{index}"), serde_json::json!(value));
     }
-    writeln!(writer)
+    serde_json::to_writer(&mut *writer, &row).map_err(std::io::Error::other)?;
+    writer.write_all(b"\n")
 }
 
 fn main() -> ExitCode {
