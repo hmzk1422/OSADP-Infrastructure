@@ -21,7 +21,7 @@ use uets::strategy::ofmr::{
 };
 use uets::strategy::{ComputeFeatures, StateBuilder};
 use uets_trades::playback::crypto_l2::{
-    EventType, MergedRow, load_merged_parquet, prepare_playback,
+    BookLevel, EventType, MergedRow, load_merged_parquet, prepare_playback,
 };
 
 const STATE_SPACE_FEATURES: [&str; 15] = [
@@ -749,56 +749,82 @@ fn load_matched_parquet(
     let mut rows = Vec::new();
 
     for batch in &mut reader {
-        let batch = batch?;
-        let timestamps = required_i64(&batch, "timestamp")?;
-        let sequences = required_u64(&batch, "event_sequence")?;
-        let event_types = required_array(&batch, "event_type")?;
-        let bid_prices = required_f64(&batch, "book_state__best_bid_price")?;
-        let bid_quantities = required_f64(&batch, "book_state__best_bid_qty")?;
-        let ask_prices = required_f64(&batch, "book_state__best_ask_price")?;
-        let ask_quantities = required_f64(&batch, "book_state__best_ask_qty")?;
-        let trade_ids = required_i64(&batch, "agg__agg_trade_id")?;
-        let trade_prices = required_f64(&batch, "agg__price")?;
-        let trade_quantities = required_f64(&batch, "agg__quantity")?;
-        let buyer_makers = required_bool(&batch, "agg__is_buyer_maker")?;
+        rows.extend(decode_matched_batch(&batch?)?);
+    }
+    Ok(rows)
+}
 
-        for index in 0..batch.num_rows() {
-            if timestamps.is_null(index) || sequences.is_null(index) {
-                return Err(
-                    invalid_data("matched row has a null timestamp or event_sequence").into(),
-                );
-            }
-            let timestamp_ns = timestamps.value(index);
-            if timestamp_ns < 0 {
-                return Err(invalid_data("matched row has a negative timestamp").into());
-            }
-            let raw_event_type = string_value(event_types, index)?;
-            let event_type = match raw_event_type.as_str() {
-                "LOB" => EventType::Lob,
-                "TRADE" => EventType::Trade,
-                "BOOKDEPTH" => EventType::Depth,
-                other => {
-                    return Err(
-                        invalid_data(format!("unsupported matched event_type {other:?}")).into(),
-                    );
-                }
-            };
-            let row = MergedRow {
-                timestamp_ms: timestamp_ns.div_euclid(1_000_000),
-                event_type: Some(event_type),
-                event_type_raw: raw_event_type,
-                best_bid_price: optional_f64(bid_prices, index),
-                best_bid_qty: optional_f64(bid_quantities, index),
-                best_ask_price: optional_f64(ask_prices, index),
-                best_ask_qty: optional_f64(ask_quantities, index),
-                agg_trade_id: optional_i64(trade_ids, index),
-                trade_price: optional_f64(trade_prices, index),
-                trade_qty: optional_f64(trade_quantities, index),
-                is_buyer_maker: optional_bool(buyer_makers, index),
-                ..MergedRow::default()
-            };
-            rows.push((timestamp_ns, sequences.value(index), row));
+fn decode_matched_batch(
+    batch: &RecordBatch,
+) -> Result<Vec<(i64, u64, MergedRow)>, std::io::Error> {
+    let timestamps = required_i64(batch, "timestamp")?;
+    let sequences = required_u64(batch, "event_sequence")?;
+    let event_types = required_array(batch, "event_type")?;
+    let bid_prices = required_f64(batch, "book_state__best_bid_price")?;
+    let bid_quantities = required_f64(batch, "book_state__best_bid_qty")?;
+    let ask_prices = required_f64(batch, "book_state__best_ask_price")?;
+    let ask_quantities = required_f64(batch, "book_state__best_ask_qty")?;
+    let trade_ids = required_i64(batch, "agg__agg_trade_id")?;
+    let trade_prices = required_f64(batch, "agg__price")?;
+    let trade_quantities = required_f64(batch, "agg__quantity")?;
+    let buyer_makers = required_bool(batch, "agg__is_buyer_maker")?;
+    let level_columns = (2..=20)
+        .map(|level| {
+            Ok((
+                required_f64(batch, &format!("book_state__bid_price_{level}"))?,
+                required_f64(batch, &format!("book_state__bid_qty_{level}"))?,
+                required_f64(batch, &format!("book_state__ask_price_{level}"))?,
+                required_f64(batch, &format!("book_state__ask_qty_{level}"))?,
+            ))
+        })
+        .collect::<Result<Vec<_>, std::io::Error>>()?;
+
+    let mut rows = Vec::with_capacity(batch.num_rows());
+    for index in 0..batch.num_rows() {
+        if timestamps.is_null(index) || sequences.is_null(index) {
+            return Err(invalid_data(
+                "matched row has a null timestamp or event_sequence",
+            ));
         }
+        let timestamp_ns = timestamps.value(index);
+        if timestamp_ns < 0 {
+            return Err(invalid_data("matched row has a negative timestamp"));
+        }
+        let raw_event_type = string_value(event_types, index)?;
+        let event_type = match raw_event_type.as_str() {
+            "LOB" => EventType::Lob,
+            "TRADE" => EventType::Trade,
+            "BOOKDEPTH" => EventType::Depth,
+            other => {
+                return Err(invalid_data(format!(
+                    "unsupported matched event_type {other:?}"
+                )));
+            }
+        };
+        let row = MergedRow {
+            timestamp_ms: timestamp_ns.div_euclid(1_000_000),
+            event_type: Some(event_type),
+            event_type_raw: raw_event_type,
+            best_bid_price: optional_f64(bid_prices, index),
+            best_bid_qty: optional_f64(bid_quantities, index),
+            best_ask_price: optional_f64(ask_prices, index),
+            best_ask_qty: optional_f64(ask_quantities, index),
+            agg_trade_id: optional_i64(trade_ids, index),
+            trade_price: optional_f64(trade_prices, index),
+            trade_qty: optional_f64(trade_quantities, index),
+            is_buyer_maker: optional_bool(buyer_makers, index),
+            levels: level_columns
+                .iter()
+                .map(|(bid_price, bid_qty, ask_price, ask_qty)| BookLevel {
+                    bid_price: optional_f64(bid_price, index),
+                    bid_qty: optional_f64(bid_qty, index),
+                    ask_price: optional_f64(ask_price, index),
+                    ask_qty: optional_f64(ask_qty, index),
+                })
+                .collect(),
+            ..MergedRow::default()
+        };
+        rows.push((timestamp_ns, sequences.value(index), row));
     }
     Ok(rows)
 }
@@ -1567,5 +1593,94 @@ fn main() -> ExitCode {
             eprintln!("OFMR CryptoL2 playback failed: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow::array::{ArrayRef, StringArray};
+    use arrow::datatypes::{DataType, Field, Schema};
+    use std::sync::Arc;
+
+    #[test]
+    fn matched_rows_preserve_all_twenty_book_levels() {
+        let mut fields = Vec::new();
+        let mut columns: Vec<ArrayRef> = Vec::new();
+        let mut add_column = |name: String, data_type: DataType, values: ArrayRef| {
+            fields.push(Field::new(name, data_type, true));
+            columns.push(values);
+        };
+        add_column(
+            "timestamp".into(),
+            DataType::Int64,
+            Arc::new(Int64Array::from(vec![1_750_000_000_000_000_000_i64])),
+        );
+        add_column(
+            "event_sequence".into(),
+            DataType::UInt64,
+            Arc::new(UInt64Array::from(vec![0_u64])),
+        );
+        add_column(
+            "event_type".into(),
+            DataType::Utf8,
+            Arc::new(StringArray::from(vec!["LOB"])),
+        );
+        for (name, value) in [
+            ("book_state__best_bid_price", 100.0),
+            ("book_state__best_bid_qty", 1.0),
+            ("book_state__best_ask_price", 101.0),
+            ("book_state__best_ask_qty", 1.5),
+        ] {
+            add_column(
+                name.into(),
+                DataType::Float64,
+                Arc::new(Float64Array::from(vec![Some(value)])),
+            );
+        }
+        add_column(
+            "agg__agg_trade_id".into(),
+            DataType::Int64,
+            Arc::new(Int64Array::from(vec![None])),
+        );
+        add_column(
+            "agg__price".into(),
+            DataType::Float64,
+            Arc::new(Float64Array::from(vec![None])),
+        );
+        add_column(
+            "agg__quantity".into(),
+            DataType::Float64,
+            Arc::new(Float64Array::from(vec![None])),
+        );
+        add_column(
+            "agg__is_buyer_maker".into(),
+            DataType::Boolean,
+            Arc::new(BooleanArray::from(vec![None])),
+        );
+        for level in 2..=20 {
+            for (field, value) in [
+                ("bid_price", 100.0 - level as f64),
+                ("bid_qty", level as f64),
+                ("ask_price", 101.0 + level as f64),
+                ("ask_qty", level as f64 + 0.5),
+            ] {
+                add_column(
+                    format!("book_state__{field}_{level}"),
+                    DataType::Float64,
+                    Arc::new(Float64Array::from(vec![Some(value)])),
+                );
+            }
+        }
+        let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
+        let decoded = decode_matched_batch(&batch).unwrap();
+
+        assert_eq!(decoded.len(), 1);
+        let levels = &decoded[0].2.levels;
+        assert_eq!(levels.len(), 19);
+        assert_eq!(levels[0].bid_price, Some(98.0));
+        assert_eq!(levels[0].ask_qty, Some(2.5));
+        assert_eq!(levels[18].bid_price, Some(80.0));
+        assert_eq!(levels[18].ask_price, Some(121.0));
     }
 }

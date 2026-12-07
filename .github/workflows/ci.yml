@@ -59,7 +59,7 @@ jobs:
           cargo test -p uets_trades insufficient_cash_rejects_with_state_update
 
       - name: Run playback end-to-end smoke tests
-        run: python tests/test_playback_runner.py
+        run: python unit-tests/test_playback_runner.py
 
       - name: Verify watchdog recovery after a container OOM
         run: bash unit-tests/production_check/crash_recovery_test.sh
@@ -200,4 +200,4 @@ jobs:
           UETS_BYBIT_TESTNET_MAX_NOTIONAL_USDT: ${{ vars.UETS_BYBIT_TESTNET_MAX_NOTIONAL_USDT }}
           UETS_BYBIT_TESTNET_POSITION_MODE: ${{ vars.UETS_BYBIT_TESTNET_POSITION_MODE }}
           UETS_BYBIT_TESTNET_CONFIRM: YES
-        run: python tests/bybit_testnet_order_smoke.py
+        run: python unit-tests/bybit_testnet_order_smoke.py
