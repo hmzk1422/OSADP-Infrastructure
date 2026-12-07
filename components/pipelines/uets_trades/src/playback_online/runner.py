@@ -11,6 +11,8 @@ All paths run through ``_run_one_path`` -- the UETS-compatible accounting engine
 
 Data sources:
 
+  - ``cryptohftdata``  online-only CryptoHFT order-book batches for PWF; it
+    never stages data, and rejects OFMR until its trade/model path is online.
   - ``cryptol2_remote``  automatically fetches Binance aggTrades and
     CryptoHFTData L2, runs the local event_merger pipeline, then reads its
     cached merged Parquet for PWF, CPCV, or Monte Carlo.
@@ -447,42 +449,24 @@ def _strategy_positions(prices: np.ndarray, settings: dict[str, Any]) -> np.ndar
     return np.where(np.abs(momentum) >= threshold, np.sign(momentum), 0.0)
 
 
-def _ofmr_positions_and_risk(
-    prices: np.ndarray, settings: dict[str, Any]
-) -> tuple[np.ndarray, np.ndarray]:
-    """Generate OFMR positions and risk fractions from price data.
+def _require_ofmr_model_path(strategy_type: str, positions: np.ndarray | None) -> None:
+    """Fail closed instead of approximating OFMR with price-only momentum.
 
-    Positions: 1 (long), -1 (short), or 0 (flat) based on momentum threshold.
-    Risk fractions: based on volatility-scaled position sizing.
+    OFMR positions and stop-risk fractions come from its trained fold model and
+    barrier labels. If a caller selected OFMR but supplied no model/state-space
+    path, the only honest answer is an error -- a momentum proxy here would be
+    a second, silently different strategy.
     """
-    prices = np.asarray(prices, dtype=np.float64).reshape(-1)
-    lookback = int(settings.get("lookback_bars", 5))
-    threshold = float(settings.get("entry_threshold", 0.0))
-    if lookback < 1:
-        lookback = 1
-    # compute momentum over lookback period
-    if prices.shape[0] > lookback:
-        mom = prices[lookback:] / prices[:-lookback] - 1.0
-    else:
-        mom = np.zeros(0, dtype=np.float64)
-    # build position series (same length as prices, with padding at start)
-    positions = np.zeros(prices.shape[0], dtype=np.float64)
-    if len(mom) > 0:
-        positions[lookback:] = np.where(mom > threshold, 1.0, np.where(mom < -threshold, -1.0, 0.0))
-    # compute risk fraction based on average absolute momentum (volatility proxy)
-    if len(mom) > 0 and np.abs(mom).mean() > 0:
-        risk_fraction = float(np.clip(0.02 / np.abs(mom).mean(), 0.001, 0.2))
-    else:
-        risk_fraction = 0.02
-    # make risk_fraction match positions shape and be finite/non-negative
-    risk_fractions = np.full(prices.shape[0], risk_fraction, dtype=np.float64)
-    # zero out risk where position is flat
-    risk_fractions *= np.maximum(np.abs(positions), 1e-6)
-    return positions.reshape(-1, 1), risk_fractions.reshape(-1, 1)
+    if strategy_type == "ofmr" and positions is None:
+        raise ValueError(
+            "OFMR playback requires that asset's trained model path "
+            "(cryptol2_offline.state_space_path + walk_forward.model_catalog, "
+            "or the Rust fold catalog); refusing to substitute momentum for OFMR"
+        )
 
 
 def _ofmr_walk_forward_metrics(
-    playback: dict[str, Any], source: str
+    playback: dict[str, Any], source: str, prepared: tuple["pl.DataFrame", list[str]] | None = None
 ) -> list[PathMetrics]:
     """Run the actual Rust OFMR feature/model/barrier pipeline on CryptoL2.
 
@@ -515,6 +499,7 @@ def _ofmr_walk_forward_metrics(
     if state_space_value:
         return _reference_ofmr_walk_forward_metrics(
             playback, source, Path(str(state_space_value)), files, symbol,
+            prepared=prepared,
         )
 
     walk_forward = settings.get("walk_forward", playback.get("walk_forward", {}))
@@ -615,9 +600,133 @@ def _ofmr_walk_forward_metrics(
     return metrics
 
 
+def _ofmr_research_frame(
+    state_space_path: Path,
+) -> tuple["pl.DataFrame", list[str]]:
+    """Build the OFMR research frame without loading the 1-second tape twice.
+
+    The exported state space stores every second of every feature. Labeling,
+    deduplication and the RSI hunting-zone filter only need a handful of those
+    columns; the model features are fetched afterwards for the surviving
+    bar-level rows. This keeps peak RSS bounded while producing the exact same
+    frame the research pipeline scores (``read -> add_barrier_labels ->
+    volume>0 -> deduplicate_to_bar -> RSI zone``).
+    """
+    import polars as pl
+
+    from uetsc.strategy.ofmr import ml_state_optimized as research
+
+    path = Path(state_space_path)
+    scan = pl.scan_parquet(str(path))
+    available = set(scan.collect_schema().names())
+    label_columns = [
+        "datetime",
+        "execution_price",
+        "bar_vol_std",
+        "session_id",
+        research.RSI_FILTER_COLUMN,
+        "volume",
+    ]
+    if research.ENABLE_RSI_ACCEL_FILTER:
+        label_columns.append("ma_accel_ewma3")
+    missing = [name for name in label_columns if name not in available]
+    if missing:
+        raise ValueError(f"OFMR state space lacks labeling columns: {missing}")
+
+    grid = scan.select(label_columns).collect(engine="streaming")
+    grid = grid.with_row_index("_row_index")
+    if not grid["datetime"].is_sorted():
+        raise ValueError(
+            "OFMR state space is not datetime-sorted; rebuild it before playback "
+            "so row segments remain aligned with the feature projection"
+        )
+
+    # The research labeler builds a ``lookahead``-wide sliding window, so one
+    # call over the full tape materialises ~2 GiB of booleans. Feed it fixed
+    # row segments with exactly one lookahead of context: every row is labeled
+    # once, by the same function, with its full future window available.
+    lookahead = int(research.LOOKAHEAD_SECONDS)
+    segment = 10_000
+    row_index = grid["_row_index"].to_numpy()
+    sessions = grid["session_id"].to_numpy()
+    boundaries = [0, *(np.flatnonzero(sessions[1:] != sessions[:-1]) + 1).tolist(), grid.height]
+    bar_parts: list["pl.DataFrame"] = []
+    for session_start, session_end in zip(boundaries[:-1], boundaries[1:], strict=True):
+        for start in range(session_start, session_end, segment):
+            end = min(start + segment, session_end)
+            context_end = min(end + lookahead, session_end)
+            part = grid.slice(start, context_end - start)
+            labeled = research.add_barrier_labels(part).filter(
+                (pl.col("_row_index") < end) & (pl.col("volume") > 0)
+            )
+            if labeled.height:
+                # Reduce each segment to bar-level rows immediately; the final
+                # pass below resolves buckets that straddle a segment boundary.
+                bar_parts.append(research.deduplicate_to_bar(labeled))
+    # Candidates are already bar-floored, so resolve boundary buckets by the
+    # original row order (later row wins) instead of a bare timestamp sort.
+    bars = (
+        pl.concat(bar_parts)
+        .sort(["datetime", "_row_index"])
+        .group_by("datetime", maintain_order=True)
+        .last()
+        .sort("datetime")
+    )
+    if bars.is_empty():
+        raise ValueError("OFMR state space produced no labeled bars")
+
+    features = (
+        list(research.FEATURE_COLUMNS)
+        + [name for name in research.ORDERFLOW_FEATURE_COLUMNS if name in available]
+        if research.USE_ORDERFLOW_FEATURES
+        else list(research.FEATURE_COLUMNS)
+    )
+    missing_features = set(features) - available
+    if missing_features:
+        raise ValueError(f"OFMR state space lacks model features: {sorted(missing_features)}")
+    extra_features = [name for name in features if name not in bars.columns]
+    bar_rows = bars.select("_row_index")
+    feature_rows = (
+        scan.with_row_index("_row_index")
+        .filter(pl.col("_row_index").is_in(bar_rows["_row_index"]))
+        .select(["_row_index", *extra_features])
+        .collect(engine="streaming")
+    )
+    frame = bars.join(feature_rows, on="_row_index", how="left")
+    if frame.select(pl.col(features)).null_count().sum_horizontal().item():
+        raise ValueError("OFMR bar rows lost feature values during bounded projection")
+
+    if research.ENABLE_RSI_ACCEL_FILTER:
+        rsi_high = 100 - research.RSI_FILTER_THRESHOLD
+        frame = (
+            frame.with_columns(
+                pl.when((pl.col(research.RSI_FILTER_COLUMN) < research.RSI_FILTER_THRESHOLD)
+                        & (pl.col("ma_accel_ewma3") > 0)).then(1)
+                .when((pl.col(research.RSI_FILTER_COLUMN) > rsi_high)
+                      & (pl.col("ma_accel_ewma3") < 0)).then(-1)
+                .otherwise(0).alias("zone_side")
+            )
+            .filter(pl.col("zone_side") != 0)
+            .with_columns(
+                (pl.col("zone_side") * (-1 if research.TRADE_DIRECTION == "short" else 1))
+                .alias("traded_side")
+            )
+            .drop("zone_side")
+        )
+    else:
+        frame = (
+            frame.filter(pl.col(research.RSI_FILTER_COLUMN) < research.RSI_FILTER_THRESHOLD)
+            .with_columns(pl.lit(-1 if research.TRADE_DIRECTION == "short" else 1).alias("traded_side"))
+        )
+    if frame.is_empty():
+        raise ValueError("OFMR RSI hunting-zone filter removed every labeled bar")
+    return frame, features
+
+
 def _reference_ofmr_walk_forward_metrics(
     playback: dict[str, Any], source: str, state_space_path: Path,
     input_files: list[str], symbol: str,
+    prepared: tuple["pl.DataFrame", list[str]] | None = None,
 ) -> list[PathMetrics]:
     """Evaluate the exported OFMR folds with the research pipeline's exact rules."""
     if not state_space_path.is_absolute():
@@ -664,38 +773,7 @@ def _reference_ofmr_walk_forward_metrics(
                 f"OFMR state-space manifest {manifest} does not match selected {symbol} CryptoL2 files"
             )
 
-    frame = pl.read_parquet(state_space_path)
-    frame = research.add_barrier_labels(frame)
-    frame = frame.filter(pl.col("volume") > 0)
-    frame = research.deduplicate_to_bar(frame).sort("datetime")
-    if research.ENABLE_RSI_ACCEL_FILTER:
-        rsi_high = 100 - research.RSI_FILTER_THRESHOLD
-        frame = (
-            frame.with_columns(
-                pl.when((pl.col(research.RSI_FILTER_COLUMN) < research.RSI_FILTER_THRESHOLD)
-                        & (pl.col("ma_accel_ewma3") > 0)).then(1)
-                .when((pl.col(research.RSI_FILTER_COLUMN) > rsi_high)
-                      & (pl.col("ma_accel_ewma3") < 0)).then(-1)
-                .otherwise(0).alias("zone_side")
-            )
-            .filter(pl.col("zone_side") != 0)
-            .with_columns(
-                (pl.col("zone_side") * (-1 if research.TRADE_DIRECTION == "short" else 1))
-                .alias("traded_side")
-            )
-            .drop("zone_side")
-        )
-    else:
-        frame = (
-            frame.filter(pl.col(research.RSI_FILTER_COLUMN) < research.RSI_FILTER_THRESHOLD)
-            .with_columns(pl.lit(-1 if research.TRADE_DIRECTION == "short" else 1).alias("traded_side"))
-        )
-    features = list(research.FEATURE_COLUMNS) + [
-        name for name in research.ORDERFLOW_FEATURE_COLUMNS if name in frame.columns
-    ] if research.USE_ORDERFLOW_FEATURES else list(research.FEATURE_COLUMNS)
-    missing = set(features) - set(frame.columns)
-    if missing:
-        raise ValueError(f"OFMR state space lacks model features: {sorted(missing)}")
+    frame, features = prepared if prepared is not None else _ofmr_research_frame(state_space_path)
 
     timestamps = frame["datetime"].cast(pl.Int64).to_numpy()
     datetime_unit = frame.schema["datetime"].time_unit
@@ -1052,9 +1130,7 @@ def _canonical_purged_walk_forward(
             adapted["entry_threshold"] = max(0.0, 0.5 * train_vol)
             adapted["lookback_bars"] = strategy_settings.get("lookback_bars", 5)
             test_positions = _strategy_positions(test_prices, adapted)
-        elif strategy_type == "ofmr" and test_positions is None:
-            # generate OFMR positions and risk fractions from price data
-            test_positions, test_risk = _ofmr_positions_and_risk(test_prices, strategy_settings)
+        _require_ofmr_model_path(strategy_type, test_positions)
         m = _run_one_path(
             test_prices, playback, test_positions, test_risk, capture_path=True
         )
@@ -1136,10 +1212,7 @@ def _parametric_monte_carlo(
             path_risk = np.tile(risk_fractions, (reps, 1))[:n_bars]
         if strategy_type == "momentum" and path_positions is None:
             path_positions = _strategy_positions(path_prices, strategy_settings)
-        elif strategy_type == "ofmr" and path_positions is None:
-            path_positions, path_risk = _ofmr_positions_and_risk(
-                path_prices, strategy_settings
-            )
+        _require_ofmr_model_path(strategy_type, path_positions)
         m = _run_one_path(
             path_prices,
             playback,
@@ -1286,9 +1359,7 @@ def _canonical_cpcv(
             adapted["entry_threshold"] = max(0.0, 0.5 * train_vol)
             adapted["lookback_bars"] = strategy_settings.get("lookback_bars", 5)
             test_positions = _strategy_positions(test_prices, adapted)
-        elif strategy_type == "ofmr" and test_positions is None:
-            # generate OFMR positions and risk fractions from price data
-            test_positions, test_risk = _ofmr_positions_and_risk(test_prices, strategy_settings)
+        _require_ofmr_model_path(strategy_type, test_positions)
         if combinations_run >= max_paths:
             combinations_rejected += 1
             continue
@@ -1800,13 +1871,26 @@ def _run_playback(
     strategy_type = str(strategy_override or strategy.get("type", "momentum")).lower()
     if strategy_type not in {"momentum", "ofmr", "example_strategy"}:
         raise ValueError("playback.strategy.type must name a supported strategy folder")
-    if source in {"cryptol2_remote", "remote", "cryptohftdata"}:
+    if source == "cryptohftdata":
+        if method != "purged_walk_forward":
+            raise ValueError(
+                "cryptohftdata is an online-only source and currently supports "
+                "purged_walk_forward only"
+            )
+        if strategy_type == "ofmr":
+            raise ValueError(
+                "online OFMR PWF is unavailable: playback_online has an online "
+                "L2/aggTrades merger but no bounded per-asset state-space training "
+                "and evaluation path; refusing to stage local matched data or "
+                "reuse a BTC-trained model"
+            )
+        return _run_cryptohft_pwf(
+            playback,
+            strategy_type=strategy_type,
+            symbol_override=symbol_override,
+        )
+    if source in {"cryptol2_remote", "remote"}:
         remote_settings = dict(playback.get("remote_market_data", {}))
-        if source == "cryptohftdata":
-            # Backward-compatible config name; this source now uses the full
-            # Binance aggTrades + CryptoHFTData order-book event_merger path.
-            for key, value in dict(playback.get("cryptohftdata", {})).items():
-                remote_settings.setdefault(key, value)
         local_settings = dict(playback.get("cryptol2_offline", {}))
         symbol = (
             symbol_override
