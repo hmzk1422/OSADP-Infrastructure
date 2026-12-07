@@ -1,0 +1,82 @@
+seed 7 | 20 iterations | timeframes (1,)
+
+=== formula stop | train half-life  (variant=None, smart=False)
+iterations 20 | segments 123 | OOS chunks 277 | trades 4,224 | abstaining smart folds 0
+exits: tp 42.7% | sl 43.6% | time 9.9% | window_end 3.8%
+Mean R/trade -0.0033 | sd 0.942 | trade-level t -0.23 | win rate 50.3% | total -14.1R
+Chunk bootstrap (2,000): E[R] -0.0031  95% CI [-0.0323, +0.0260]  P(E[R]>0) 41.9%  P05/P95 [-0.0278, +0.0218]  CVaR05 -0.0337
+chunks with positive expectancy: 141/277
+Per-iteration E[R] (20 independent draws): mean -0.0061 | median +0.0051 | P05/P95 [-0.0954, +0.0827] | iterations > 0: 55%
+Trades needed for 95% significance (trade-level): ~307,478 | have 4,224 -> NOT enough
+
+=== smart classifier | train half-life  (variant=None, smart=True/classifier)
+iterations 20 | segments 123 | OOS chunks 277 | trades 9,099 | abstaining smart folds 0
+exits: tp 51.5% | sl 48.4% | window_end 0.1%
+Mean R/trade +0.0304 | sd 0.999 | trade-level t +2.90 | win rate 51.5% | total +276.3R
+Chunk bootstrap (2,000): E[R] +0.0307  95% CI [+0.0068, +0.0547]  P(E[R]>0) 99.2%  P05/P95 [+0.0102, +0.0513]  CVaR05 +0.0051
+chunks with positive expectancy: 163/276
+Per-iteration E[R] (20 independent draws): mean +0.0294 | median +0.0335 | P05/P95 [-0.0565, +0.1037] | iterations > 0: 75%
+Trades needed for 95% significance (trade-level): ~4,160 | have 9,099 -> enough
+
+=== smart RL | train half-life  (variant=None, smart=True/rl)
+iterations 20 | segments 123 | OOS chunks 277 | trades 4,365 | abstaining smart folds 73
+exits: tp 51.5% | sl 48.4% | window_end 0.0%
+Mean R/trade +0.0311 | sd 0.999 | trade-level t +2.06 | win rate 51.6% | total +135.9R
+Chunk bootstrap (2,000): E[R] +0.0312  95% CI [-0.0024, +0.0641]  P(E[R]>0) 96.3%  P05/P95 [+0.0028, +0.0595]  CVaR05 -0.0041
+chunks with positive expectancy: 117/200
+Per-iteration E[R] (20 independent draws): mean +0.0304 | median +0.0177 | P05/P95 [-0.0407, +0.1493] | iterations > 0: 55%
+Trades needed for 95% significance (trade-level): ~3,956 | have 4,365 -> enough
+
+=== formula stop | spread stats  (variant=spread stats, smart=False)
+iterations 20 | segments 123 | OOS chunks 277 | trades 2,684 | abstaining smart folds 0
+exits: tp 40.6% | sl 43.7% | time 9.3% | window_end 6.4%
+Mean R/trade -0.0286 | sd 0.933 | trade-level t -1.59 | win rate 48.7% | total -76.8R
+Chunk bootstrap (2,000): E[R] -0.0282  95% CI [-0.0630, +0.0071]  P(E[R]>0) 6.1%  P05/P95 [-0.0574, +0.0015]  CVaR05 -0.0656
+chunks with positive expectancy: 132/277
+Per-iteration E[R] (20 independent draws): mean -0.0293 | median -0.0146 | P05/P95 [-0.2186, +0.0534] | iterations > 0: 45%
+Trades needed for 95% significance (trade-level): ~4,086 | have 2,684 -> NOT enough
+
+=== smart classifier | spread stats  (variant=spread stats, smart=True/classifier)
+iterations 20 | segments 123 | OOS chunks 277 | trades 6,973 | abstaining smart folds 0
+exits: tp 50.2% | sl 49.7% | window_end 0.1%
+Mean R/trade +0.0046 | sd 0.999 | trade-level t +0.38 | win rate 50.2% | total +32.0R
+Chunk bootstrap (2,000): E[R] +0.0050  95% CI [-0.0192, +0.0280]  P(E[R]>0) 67.0%  P05/P95 [-0.0147, +0.0249]  CVaR05 -0.0199
+chunks with positive expectancy: 137/276
+Per-iteration E[R] (20 independent draws): mean +0.0055 | median -0.0148 | P05/P95 [-0.0571, +0.0716] | iterations > 0: 45%
+Trades needed for 95% significance (trade-level): ~181,776 | have 6,973 -> NOT enough
+
+=== smart RL | spread stats  (variant=spread stats, smart=True/rl)
+iterations 20 | segments 123 | OOS chunks 277 | trades 3,256 | abstaining smart folds 68
+exits: tp 51.3% | sl 48.6% | window_end 0.1%
+Mean R/trade +0.0271 | sd 0.999 | trade-level t +1.55 | win rate 51.4% | total +88.2R
+Chunk bootstrap (2,000): E[R] +0.0277  95% CI [-0.0057, +0.0616]  P(E[R]>0) 95.0%  P05/P95 [+0.0001, +0.0564]  CVaR05 -0.0070
+chunks with positive expectancy: 109/197
+Per-iteration E[R] (20 independent draws): mean +0.0266 | median +0.0262 | P05/P95 [-0.0893, +0.1836] | iterations > 0: 60%
+Trades needed for 95% significance (trade-level): ~5,224 | have 3,256 -> NOT enough
+
+=== formula stop | spread + order flow  (variant=spread + order flow, smart=False)
+iterations 20 | segments 123 | OOS chunks 277 | trades 13,339 | abstaining smart folds 0
+exits: tp 30.5% | sl 30.4% | time 38.0% | window_end 1.1%
+Mean R/trade +0.0210 | sd 0.823 | trade-level t +2.95 | win rate 52.1% | total +280.7R
+Chunk bootstrap (2,000): E[R] +0.0208  95% CI [+0.0064, +0.0355]  P(E[R]>0) 99.7%  P05/P95 [+0.0084, +0.0329]  CVaR05 +0.0054
+chunks with positive expectancy: 152/277
+Per-iteration E[R] (20 independent draws): mean +0.0180 | median +0.0197 | P05/P95 [-0.0275, +0.0642] | iterations > 0: 70%
+Trades needed for 95% significance (trade-level): ~5,878 | have 13,339 -> enough
+
+=== smart classifier | spread + order flow  (variant=spread + order flow, smart=True/classifier)
+iterations 20 | segments 123 | OOS chunks 277 | trades 10,047 | abstaining smart folds 0
+exits: tp 49.5% | sl 50.4% | time 0.0% | window_end 0.1%
+Mean R/trade -0.0095 | sd 1.000 | trade-level t -0.96 | win rate 49.5% | total -95.8R
+Chunk bootstrap (2,000): E[R] -0.0095  95% CI [-0.0321, +0.0126]  P(E[R]>0) 19.9%  P05/P95 [-0.0282, +0.0095]  CVaR05 -0.0333
+chunks with positive expectancy: 123/255
+Per-iteration E[R] (20 independent draws): mean -0.0114 | median -0.0263 | P05/P95 [-0.0526, +0.0704] | iterations > 0: 30%
+Trades needed for 95% significance (trade-level): ~42,257 | have 10,047 -> NOT enough
+
+=== smart RL | spread + order flow  (variant=spread + order flow, smart=True/rl)
+iterations 20 | segments 123 | OOS chunks 277 | trades 4,436 | abstaining smart folds 92
+exits: tp 48.4% | sl 51.6% | window_end 0.1%
+Mean R/trade -0.0320 | sd 0.999 | trade-level t -2.14 | win rate 48.4% | total -142.1R
+Chunk bootstrap (2,000): E[R] -0.0327  95% CI [-0.0664, +0.0012]  P(E[R]>0) 2.6%  P05/P95 [-0.0607, -0.0042]  CVaR05 -0.0677
+chunks with positive expectancy: 80/173
+Per-iteration E[R] (20 independent draws): mean -0.0307 | median -0.0339 | P05/P95 [-0.1691, +0.1126] | iterations > 0: 35%
+Trades needed for 95% significance (trade-level): ~3,738 | have 4,436 -> enough

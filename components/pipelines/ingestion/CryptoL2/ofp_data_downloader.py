@@ -241,15 +241,10 @@ def download_chd_file(
         )
     }
 
-    # FIX (2026-12-07): the API authenticates with the `api-key` request HEADER.
-    # Passing it as a `?api_key=` query parameter makes every request fail with
-    # HTTP 401 (verified against the live endpoint: header -> 200 + Parquet,
-    # query param -> 401 for the same key), which left ingest_source empty and
-    # made the event merger report "no date has aggTrades + bookDepth +
-    # orderbook". The key never goes in the URL.
-    headers = {"User-Agent": "OFMR-v2/1.0"}
     if api_key:
-        headers["api-key"] = api_key
+        params["api_key"] = api_key
+
+    headers = {"User-Agent": "OFMR-v2/1.0"}
 
     dest.parent.mkdir(
         parents=True,

@@ -63,7 +63,7 @@ docker compose -f docker-compose.dev.yml run --rm uets-dev cargo test --workspac
 docker compose -f docker-compose.dev.yml run --rm uets-dev cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious # Run Rust static analysis
 docker compose -f docker-compose.dev.yml run --rm uets-dev cargo run --manifest-path uetsh/Cargo.toml --bin dev_test -- help # Show UETS CLI help
 docker compose -f docker-compose.dev.yml run --rm uets-dev cargo run --manifest-path uetsh/Cargo.toml --bin dev_test -- playback # Run selected playback method from the YAML
-docker compose -f docker-compose.dev.yml run --rm uets-dev python unit-tests/test_playback_runner.py # Verify all playback modes; prints SUCCESSFUL
+docker compose -f docker-compose.dev.yml run --rm uets-dev python tests/test_playback_runner.py # Verify all playback modes; prints SUCCESSFUL
 # Master command to open the TUI and start simulated trading:
 #   - Docker (live profile):       docker compose -f docker-compose.dev.yml --profile live run --rm uets-live run ofmr@btcusdt
 #   - Docker (multiple workers):    docker compose -f docker-compose.dev.yml --profile live run --rm uets-live run ofmr@btcusdt ofmr@ethusdt
@@ -89,21 +89,13 @@ cargo test --workspace # Run all UETS and component tests
 cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious # Run Rust static analysis
 cargo run --manifest-path uetsh/Cargo.toml --bin dev_test -- playback # Run YAML-selected playback
 python -m uetsh.playback # Run configured playback directly and print its report
-python unit-tests/test_playback_runner.py # Run all three playback smoke tests; prints SUCCESSFUL
-```
-
-Run playback
-```
-python -m components.pipelines.uets_trades.src.playback_online.online_day_probe \
-  --assets ETHUSDT SOLUSDT XRPUSDT --date 2025-06-29 \
-  --scratch .scratch/online_probe --output .scratch/reports/online_2025-06-29
-
+python tests/test_playback_runner.py # Run all three playback smoke tests; prints SUCCESSFUL
 ```
 
 The Bybit order-acceptance smoke test is optional and submits real orders to
 testnet; run it only after setting all `UETS_BYBIT_TESTNET_*` variables and
 confirming the configured symbol and order size:
-`python unit-tests/bybit_testnet_order_smoke.py`.
+`python tests/bybit_testnet_order_smoke.py`.
 
 Before starting an OFMR worker, set `mode: live-test` in
 [execution.yaml](./uetsh/config/execution.yaml) to use exchange market data with

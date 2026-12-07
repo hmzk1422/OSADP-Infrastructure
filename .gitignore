@@ -65,5 +65,3 @@ market_data/live_db/
 sockets/
 *.pkl
 market_data/
-# Local scratch roots (bounded online probes, never committed)
-.scratch/
