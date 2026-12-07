@@ -11,8 +11,6 @@ All paths run through ``_run_one_path`` -- the UETS-compatible accounting engine
 
 Data sources:
 
-  - ``cryptohftdata``  online-only CryptoHFT order-book batches for PWF; it
-    never stages data, and rejects OFMR until its trade/model path is online.
   - ``cryptol2_remote``  automatically fetches Binance aggTrades and
     CryptoHFTData L2, runs the local event_merger pipeline, then reads its
     cached merged Parquet for PWF, CPCV, or Monte Carlo.
@@ -1871,26 +1869,13 @@ def _run_playback(
     strategy_type = str(strategy_override or strategy.get("type", "momentum")).lower()
     if strategy_type not in {"momentum", "ofmr", "example_strategy"}:
         raise ValueError("playback.strategy.type must name a supported strategy folder")
-    if source == "cryptohftdata":
-        if method != "purged_walk_forward":
-            raise ValueError(
-                "cryptohftdata is an online-only source and currently supports "
-                "purged_walk_forward only"
-            )
-        if strategy_type == "ofmr":
-            raise ValueError(
-                "online OFMR PWF is unavailable: playback_online has an online "
-                "L2/aggTrades merger but no bounded per-asset state-space training "
-                "and evaluation path; refusing to stage local matched data or "
-                "reuse a BTC-trained model"
-            )
-        return _run_cryptohft_pwf(
-            playback,
-            strategy_type=strategy_type,
-            symbol_override=symbol_override,
-        )
-    if source in {"cryptol2_remote", "remote"}:
+    if source in {"cryptol2_remote", "remote", "cryptohftdata"}:
         remote_settings = dict(playback.get("remote_market_data", {}))
+        if source == "cryptohftdata":
+            # Backward-compatible config name; this source now uses the full
+            # Binance aggTrades + CryptoHFTData order-book event_merger path.
+            for key, value in dict(playback.get("cryptohftdata", {})).items():
+                remote_settings.setdefault(key, value)
         local_settings = dict(playback.get("cryptol2_offline", {}))
         symbol = (
             symbol_override
