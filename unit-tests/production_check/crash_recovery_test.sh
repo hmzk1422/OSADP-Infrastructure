@@ -4,7 +4,11 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Prevent Git Bash from rewriting container paths such as /workspace.
 export MSYS_NO_PATHCONV="${MSYS_NO_PATHCONV:-1}"
-ROOT_DOCKER="$(cygpath -m "${ROOT}")"
+if command -v cygpath >/dev/null 2>&1; then
+    ROOT_DOCKER="$(cygpath -m "${ROOT}")"
+else
+    ROOT_DOCKER="${ROOT}"
+fi
 command -v docker >/dev/null || {
     echo "Docker is required for the Linux OOM crash-recovery test." >&2
     exit 1
@@ -14,7 +18,11 @@ image="${UETS_CRASH_TEST_IMAGE:-ubuntu:24.04}"
 memory_limit="${UETS_CRASH_TEST_MEMORY:-256m}"
 container_name="uets-crash-check-${RANDOM}-$$"
 state_dir="$(mktemp -d)"
-state_dir_docker="$(cygpath -m "${state_dir}")"
+if command -v cygpath >/dev/null 2>&1; then
+    state_dir_docker="$(cygpath -m "${state_dir}")"
+else
+    state_dir_docker="${state_dir}"
+fi
 cleanup() {
     docker rm -f "${container_name}" >/dev/null 2>&1 || true
     rm -rf -- "${state_dir}"
