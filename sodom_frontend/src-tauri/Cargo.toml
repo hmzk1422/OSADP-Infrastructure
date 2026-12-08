@@ -1,0 +1,28 @@
+[package]
+name = "sodom"
+version = "0.1.0"
+description = "SODOM — market data and quantitative research terminal"
+edition = "2021"
+
+# SODOM is deliberately not a member of the repository's root Cargo workspace:
+# its members list is frozen for this task. An empty [workspace] table makes this
+# package standalone instead of failing with "believes it's in a workspace".
+[workspace]
+
+[lib]
+name = "sodom_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
