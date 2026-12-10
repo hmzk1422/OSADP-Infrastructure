@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -16,7 +16,7 @@ def _run_strategy_worker(strategy: str, symbol: str, duration_secs: int = 30) ->
     """Run a strategy worker briefly and capture stdout/stderr."""
     cmd = [
         "cargo", "run", "--quiet",
-        "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+        "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
         "--bin", "dev_test",
         "--", "strategy", strategy, symbol,
     ]

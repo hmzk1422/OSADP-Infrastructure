@@ -1,5 +1,5 @@
 # =============================================================================
-# OSADP-Core — repository ignore rules
+# SODOM — repository ignore rules
 # =============================================================================
 
 # ── Python ───────────────────────────────────────────────────────────────────
@@ -36,16 +36,6 @@ build/
 *.png
 main/logs/
 
-# ── MoE ops/ runtime artifacts (fixed-name logs / csvs / reports / bundles) ─
-strategy_system/strategy/moe/ops/log/
-strategy_system/strategy/moe/ops/output/
-strategy_system/strategy/moe/ops/report/
-strategy_system/strategy/moe/ops/models/
-!strategy_system/strategy/moe/ops/log/.gitkeep
-!strategy_system/strategy/moe/ops/output/.gitkeep
-!strategy_system/strategy/moe/ops/report/.gitkeep
-!strategy_system/strategy/moe/ops/models/.gitkeep
-
 # ── Editors / OS ─────────────────────────────────────────────────────────────
 .vscode/
 .idea/
@@ -61,9 +51,40 @@ data/
 # ── UETS runtime: Unix-domain sockets + live captures ─────────────────────
 uets/sockets/
 uets/out/live/
-market_data/live_db/
 sockets/
 *.pkl
-market_data/
+/uets_db/*
+!/uets_db/ingest_parquet/
+uets_db/ingest_parquet/*
+!/uets_db/ingest_parquet/BTCUSDT/
+uets_db/ingest_parquet/BTCUSDT/*
+!/uets_db/ingest_parquet/BTCUSDT/orderbook/
+uets_db/ingest_parquet/BTCUSDT/orderbook/*
+!/uets_db/ingest_parquet/BTCUSDT/orderbook/2025-09-07/
+uets_db/ingest_parquet/BTCUSDT/orderbook/2025-09-07/*
+!uets_db/ingest_parquet/BTCUSDT/orderbook/2025-09-07/open.py
+!/uets_db/ingest_source/
+uets_db/ingest_source/*
+!/uets_db/ingest_source/BTCUSDT/
+uets_db/ingest_source/BTCUSDT/*
+!/uets_db/ingest_source/BTCUSDT/bookTicker/
+uets_db/ingest_source/BTCUSDT/bookTicker/*
+!/uets_db/ingest_source/BTCUSDT/bookTicker/2026-02-01/
+uets_db/ingest_source/BTCUSDT/bookTicker/2026-02-01/*
+!uets_db/ingest_source/BTCUSDT/bookTicker/2026-02-01/BTCUSDT-bookTicker-2026-02-01.zip
+!/uets_db/ingest_source/manifests/
+uets_db/ingest_source/manifests/*
+!uets_db/ingest_source/manifests/BTCUSDT_manifest.json
+!/uets_db/matched/
+uets_db/matched/*
+!/uets_db/matched/BTCUSDT/
+uets_db/matched/BTCUSDT/*
+!uets_db/matched/BTCUSDT/test.py
+!/uets_db/output_clean/
+uets_db/output_clean/*
+!uets_db/output_clean/check_snapshot.py
+!/uets_db/testing/
+uets_db/testing/*
+!uets_db/testing/check_snapshot.py
 # Local scratch roots (bounded online probes, never committed)
 .scratch/

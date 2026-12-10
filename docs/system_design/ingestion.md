@@ -10,7 +10,7 @@ Binance Data Vision and CryptoHFTData provide different types of market data.
 Initially, only Binance aggTrades and bookDepth are used to account for data limitations (Both span 3 years, large quantity of data means model can be trained without dangers of overfitting). aggTrades provides the incremental accuracy while bookDepth provides a shallow, rough look at L2 data.
 ## Design choices
 ```bash
-components
+uets_tools
 |_ python
    |_ ingestion_L2
       |_ main.py                # unified executor: python main.py <command> [flags]
@@ -31,7 +31,7 @@ Everything is executed via the unified executor `main.py`. Every stage is also r
 ## Data layout
 Raw archival data and downstream analytical formats are separated, and each tree is keyed by **ticker and data type** — never by provider:
 ```bash
-market_data
+uets_db
 |_ ingest_source                     # raw, provider-native, immutable
 |  |_ manifests/BTCUSDT_manifest.json  # atomic write log: status, paths, bytes, errors
 |  |_ BTCUSDT
@@ -46,7 +46,7 @@ market_data
 |_ matched                           # aggTrades x L2 join output, research read/write
    |_ BTCUSDT/BTCUSDT_<start>_<end>_<start-HH>-<end-HH>.parquet
 ```
-The provider is deliberately not a path segment: the dataset name already identifies it (`aggTrades` / `bookDepth` are Binance, `orderbook` is CryptoHFTData L2), and every consumer selects by data type. The mapping is recorded once, in code (`datapaths.PROVIDER_OF`), for manifest bookkeeping. `--root` (or `$MARKET_DATA_ROOT`) always names the `market_data` directory itself.
+The provider is deliberately not a path segment: the dataset name already identifies it (`aggTrades` / `bookDepth` are Binance, `orderbook` is CryptoHFTData L2), and every consumer selects by data type. The mapping is recorded once, in code (`datapaths.PROVIDER_OF`), for manifest bookkeeping. `--root` (or `$MARKET_DATA_ROOT`) always names the `uets_db` directory itself.
 - A tree predating this layout (`ingest_source/<provider>/<TICKER>/...`) is migrated with `python main.py migrate-layout --apply`, which re-homes the files and re-points the manifest (the old path is kept per entry as `legacy_path`).
 - **Controlled Concurrent workers/threading**: Run concurrent workers for aggTrades and BookDepth where each workers work on different dates/trade sequences. Threading works very well here as it speeds up download speed massively and there is no risk of interleaving by having workers work on each feed. Binance and CryptoHFTData is explicitly split to prevent disk overloading where running too many workers might cause overhead bottleneck and diminishing performance (CryptoHFTData being true L2 data makes it heavy)
 - **Provider-Specific Ingestion, Abstraction on Executor**: Data stream are chosen exclusively to be easily constructable as the following.

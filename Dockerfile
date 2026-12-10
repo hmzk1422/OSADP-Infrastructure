@@ -1,5 +1,5 @@
 # =============================================================================
-# OSADP-Core — Runtime container (Oracle Cloud / x86 & ARM edge servers)
+# SODOM — Runtime container (Oracle Cloud / x86 & ARM edge servers)
 # =============================================================================
 # Consumes the pre-built manylinux wheels produced by the CI `wheels` job,
 # downloaded into dist/ before this build. Multi-arch: linux/amd64 + arm64.
@@ -12,7 +12,7 @@
 # =============================================================================
 FROM python:3.11-slim
 
-LABEL org.opencontainers.image.title="OSADP-Core" \
+LABEL org.opencontainers.image.title="SODOM" \
       org.opencontainers.image.description="Hybrid Python/Rust quant framework — unified_runner runtime" \
       org.opencontainers.image.source="https://github.com/hmzak1422/intraday-momentum-composite"
 

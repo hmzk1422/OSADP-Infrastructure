@@ -14,7 +14,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    image: osadp-core-dev:latest
+    image: sodom-dev:latest
     container_name: uets-dev
     # Keeps the container alive so `docker exec` can drive it; `run --rm` with
     # an explicit command overrides this for one-shot captures.
@@ -28,15 +28,14 @@ services:
       # compile, and it is the right one for a dev loop.
       - ./Cargo.toml:/workspace/Cargo.toml
       - ./Cargo.lock:/workspace/Cargo.lock
-      - ./uetsh:/workspace/uetsh
-      - ./uetsc:/workspace/uetsc
-      - ./components:/workspace/components
-      - ./strategy_system:/workspace/strategy_system
-      - ./tests:/workspace/tests
+      - ./uets_hot:/workspace/uets_hot
+      - ./uets_cold:/workspace/uets_cold
+      - ./uets_tools:/workspace/uets_tools
+      - ./unit-tests:/workspace/unit-tests
       - ./tools:/workspace/tools
       - ./build:/workspace/build
-      - ./market_data:/workspace/market_data
-      - ./uetsh/out:/workspace/uetsh/out
+      - ./uets_db:/workspace/uets_db
+      - ./uets_hot/out:/workspace/uets_hot/out
 
       # Named volume for the cargo registry: it is large and host-specific
       # (Windows line endings on .crates.toml are not a thing, but the paths
@@ -60,14 +59,14 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    image: osadp-core-dev:latest
+    image: sodom-dev:latest
     working_dir: /workspace
     entrypoint:
       - cargo
       - run
       - --release
       - --manifest-path
-      - uetsh/Cargo.toml
+      - uets_hot/Cargo.toml
       - --bin
       - dev_test
       - --
@@ -78,11 +77,10 @@ services:
     volumes:
       - ./Cargo.toml:/workspace/Cargo.toml
       - ./Cargo.lock:/workspace/Cargo.lock
-      - ./uetsh:/workspace/uetsh
-      - ./uetsc:/workspace/uetsc
-      - ./components:/workspace/components
-      - ./strategy_system:/workspace/strategy_system
-      - ./market_data:/workspace/market_data
+      - ./uets_hot:/workspace/uets_hot
+      - ./uets_cold:/workspace/uets_cold
+      - ./uets_tools:/workspace/uets_tools
+      - ./uets_db:/workspace/uets_db
       - ./build:/workspace/build
       - ./logs:/workspace/logs
       - cargo-registry:/usr/local/cargo/registry

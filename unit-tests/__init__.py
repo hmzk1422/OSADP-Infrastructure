@@ -4,7 +4,7 @@ __all__ = [
     "live_test",
     "performance",
     "uds",
-    "components",
+    "uets_tools",
     "crash_recovery",
     "db_partition",
     "paper_trading",

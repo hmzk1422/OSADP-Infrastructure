@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PARITY_SCRIPT = ROOT / "strategy_system" / "strategy" / "example_strategy" / "parity.py"
+PARITY_SCRIPT = ROOT / "uets_cold" / "strategy" / "example_strategy" / "parity.py"
 FIXTURE = ROOT / "unit-tests" / "production_check" / "fixtures" / "example_strategy.csv"
 
 

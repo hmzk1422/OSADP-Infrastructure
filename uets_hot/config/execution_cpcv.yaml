@@ -1,0 +1,41 @@
+allow_live_trading: false
+mode: playback
+playback:
+  bar_seconds: 300.0
+  cryptol2:
+    chunk_size: 10000
+    path_glob: uets_db/ingest_parquet/{symbol}/merged/**/*.parquet
+    root: uets_db/ingest_parquet
+    symbol: BTCUSDT
+  cryptol2_offline:
+    path_glob: uets_db/matched/{symbol}/merged_*.parquet
+    root: uets_db/matched
+    symbol: BTCUSDT
+  remote_uets_db:
+    root: uets_db
+    start_date: "2025-06-28"
+    end_date: "2025-07-01" # exclusive
+    binance_market: um
+    download_workers: 4
+    tick_size: 0.1
+  fee_bps: 4.0
+  max_abs_correlation: 0.5
+  max_paths: 100000
+  method: cpcv
+  strategies: [example_strategy, ofmr]
+  symbols: [BTCUSDT, ETHUSDT]
+  n_bootstrap: 500
+  n_splits: 6
+  n_test_splits: 2
+  periods_per_year: 252.0
+  purge_bars: 10
+  source: cryptol2_remote
+  starting_capital: 10000.0
+  synthetic:
+    bar_seconds: 1.0
+    generator: synth2
+    n_bars: 500
+    paths: 512
+    seed: 84
+    symbol: SYNTH
+  workers: 0

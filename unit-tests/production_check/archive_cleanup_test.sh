@@ -196,7 +196,7 @@ run_archive() {
         AWS_OBJECT="${state}/uploaded-archive" \
         ARCHIVE_TMP_DIR="${state}/tmp" \
         DISK_THRESHOLD_PERCENT="${DISK_THRESHOLD_PERCENT:-90}" \
-        bash "${ROOT}/cloud.sh" ${target:+"${target}"} >"${STDOUT_FILE}" 2>"${STDERR_FILE}" || RC=$?
+        bash "${ROOT}/deploy/cloud.sh" ${target:+"${target}"} >"${STDOUT_FILE}" 2>"${STDERR_FILE}" || RC=$?
     cat "${STDOUT_FILE}" "${STDERR_FILE}" >&2
 }
 

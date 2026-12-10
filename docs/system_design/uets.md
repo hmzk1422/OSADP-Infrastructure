@@ -287,9 +287,9 @@ tests match.
 # UETS component paths and strategy instances
 
 The trading/execution library now lives at
-`components/pipelines/uets_trades/`. Its sibling components are
-`components/pipelines/uets_manager/`, `components/pipelines/uets_db/`, and
-`components/pipelines/uets_gui/`. Keep `uets_trades` a library; CLI/process
+`uets_tools/pipelines/uets_trades/`. Its sibling uets_tools are
+`uets_tools/pipelines/uets_manager/`, `uets_tools/pipelines/uets_db/`, and
+`uets_tools/pipelines/uets_gui/`. Keep `uets_trades` a library; CLI/process
 orchestration belongs in the UETS executable or a separate launcher.
 
 ## Instance identity
@@ -303,7 +303,7 @@ moe@btcusdt
 ```
 
 To add an instance, ensure the strategy is compiled and registered under
-`uetsh/strategy/`, then add its `strategy@asset` entry to the runtime's
+`uets_hot/strategy/`, then add its `strategy@asset` entry to the runtime's
 instance configuration. Keep strategy ID and asset ID as separate fields in
 records/configuration; the composite identity is for display and routing. Each
 instance must receive its own process, strategy state, and socket endpoint. Do
@@ -312,14 +312,14 @@ not use `ticker@strategy`; that reverses the canonical convention.
 The single-instance development consumer can be launched on a Unix host with:
 
 ```sh
-cargo run --manifest-path uetsh/Cargo.toml --bin dev_test -- strategy ofmr@btcusdt
+cargo run --manifest-path uets_hot/Cargo.toml --bin dev_test -- strategy ofmr@btcusdt
 ```
 
 For the current monitor/data-feed slice, launch several OFMR instances and the
 TUI in one terminal with the Rust executor (no shell launcher):
 
 ```sh
-cargo run --release --manifest-path uetsh/Cargo.toml --bin dev_test -- run ofmr@btcusdt ofmr@ethusdt
+cargo run --release --manifest-path uets_hot/Cargo.toml --bin dev_test -- run ofmr@btcusdt ofmr@ethusdt
 ```
 
 The Rust executor starts the TUI, one worker process per enabled instance, and
@@ -330,7 +330,7 @@ stops publishing becomes `error` after three seconds. An instance can be
 started disabled by prefixing it with `disabled:`, for example:
 
 ```sh
-cargo run --release --manifest-path uetsh/Cargo.toml --bin dev_test -- run disabled:ofmr@btcusdt ofmr@ethusdt
+cargo run --release --manifest-path uets_hot/Cargo.toml --bin dev_test -- run disabled:ofmr@btcusdt ofmr@ethusdt
 ```
 
 This is startup configuration, not a live operator toggle. This monitor path
@@ -353,11 +353,11 @@ The canonical form is `strategy <strategy>@<asset>`; the legacy form is
 `sockets/strategies/<strategy>_<asset>.sock`. Only `ofmr` is currently wired to
 this socket consumer; another identity is rejected rather than silently running
 OFMR. The exchange-side fan-out must connect to and stream length-prefixed
-frames there. OFMR uses the shared `uetsh/worker/` socket, policy, barrier, and
-order-routing components; its adapter computes OFMR-specific decisions.
-Execution mode is configured in `uetsh/config/execution.yaml`, and OFMR settings
-are selected by `uetsh/strategy/ofmr/trade.yaml` (canonical research settings
-are in `uetsc/strategy/ofmr/trade.yaml`). The Rust `run`
+frames there. OFMR uses the shared `uets_hot/worker/` socket, policy, barrier, and
+order-routing uets_tools; its adapter computes OFMR-specific decisions.
+Execution mode is configured in `uets_hot/config/execution.yaml`, and OFMR settings
+are selected by `uets_hot/strategy/ofmr/trade.yaml` (canonical research settings
+are in `uets_cold/strategy/ofmr/trade.yaml`). The Rust `run`
 command above remains a development launcher, not a production supervisor.
 
 ## Current integration boundary

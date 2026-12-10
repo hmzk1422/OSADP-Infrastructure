@@ -15,7 +15,7 @@ rules:
     paths:
       include:
         - "/uets/**/*.rs"
-        - "/components/pipelines/**/*.rs"
+        - "/uets_tools/pipelines/**/*.rs"
 
   - id: rust-production-unwrap-expect
     languages: [rust]
@@ -33,7 +33,7 @@ rules:
     paths:
       include:
         - "/uets/**/*.rs"
-        - "/components/pipelines/**/*.rs"
+        - "/uets_tools/pipelines/**/*.rs"
 
   - id: rust-nested-mutex-lock
     languages: [rust]
@@ -47,7 +47,7 @@ rules:
     paths:
       include:
         - "/uets/**/*.rs"
-        - "/components/pipelines/**/*.rs"
+        - "/uets_tools/pipelines/**/*.rs"
 
   - id: rust-mutex-guard-across-await
     languages: [rust]
@@ -61,7 +61,7 @@ rules:
     paths:
       include:
         - "/uets/**/*.rs"
-        - "/components/pipelines/**/*.rs"
+        - "/uets_tools/pipelines/**/*.rs"
 
   - id: rust-risky-float-division
     languages: [rust]
@@ -75,7 +75,7 @@ rules:
     paths:
       include:
         - "/uets/**/*.rs"
-        - "/components/pipelines/**/*.rs"
+        - "/uets_tools/pipelines/**/*.rs"
 
   - id: python-bare-except
     languages: [python]
@@ -89,7 +89,7 @@ rules:
     paths:
       include:
         - "/uets/**/*.py"
-        - "/components/**/*.py"
+        - "/uets_tools/**/*.py"
 
   - id: python-risky-division
     languages: [python]
@@ -105,4 +105,4 @@ rules:
     paths:
       include:
         - "/uets/**/*.py"
-        - "/components/**/*.py"
+        - "/uets_tools/**/*.py"

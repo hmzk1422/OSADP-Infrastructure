@@ -88,7 +88,7 @@ docker run --detach --name "${container_name}" \
     --volume "${state_dir_docker}:/state" \
     --workdir /workspace \
     "${image}" \
-    bash -c 'cp /state/crash-fixture.sh /tmp/crash-fixture.sh && chmod 0755 /tmp/crash-fixture.sh && UETS_BIN=/tmp/crash-fixture.sh UETS_HOME=/state/home UETS_LIVE_DB=/state/live_db UETS_MAX_RESTARTS=3 UETS_RESTART_DELAY_SECONDS=1 UETS_STABLE_SECONDS=60 bash /workspace/restart_uets.sh ofmr@btcusdt'
+    bash -c 'cp /state/crash-fixture.sh /tmp/crash-fixture.sh && chmod 0755 /tmp/crash-fixture.sh && UETS_BIN=/tmp/crash-fixture.sh UETS_HOME=/state/home UETS_LIVE_DB=/state/live_db UETS_MAX_RESTARTS=3 UETS_RESTART_DELAY_SECONDS=1 UETS_STABLE_SECONDS=60 bash /workspace/deploy/restart_uets.sh ofmr@btcusdt'
 
 deadline=$((SECONDS + 90))
 while (( SECONDS < deadline )); do

@@ -7,14 +7,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
 def _run_dev_test(args: list[str], timeout: int = 30) -> tuple[str, str, int]:
     cmd = ["cargo", "run", "--quiet",
-           "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+           "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
            "--bin", "dev_test", "--"] + args
     proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -100,7 +100,7 @@ def test_order_tracking_all_modes(verbose: bool = False) -> dict:
     for mode in modes:
         # Verify the execution config supports this mode
         import yaml
-        config_path = ROOT / "uetsh" / "config" / "execution.yaml"
+        config_path = ROOT / "uets_hot" / "config" / "execution.yaml"
         if config_path.exists():
             config = yaml.safe_load(config_path.read_text())
             configured_mode = config.get("mode", "")
