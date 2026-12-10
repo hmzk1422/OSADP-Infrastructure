@@ -1669,6 +1669,9 @@ mod tests {
         assert!(!config.allow_live_trading);
         assert!(ExecutionConfig::parse("execution:\n  mode: live-trade\n").is_ok());
         assert!(ExecutionConfig::parse("execution:\n  mode: unsafe\n").is_err());
+        let playback = ExecutionConfig::parse("execution:\n  mode: playback\n").unwrap();
+        assert_eq!(playback.mode, ExecutionMode::Playback);
+        assert!(!playback.allow_live_trading);
     }
 
     #[test]

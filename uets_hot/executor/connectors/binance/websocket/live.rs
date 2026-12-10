@@ -89,6 +89,7 @@ pub struct CaptureConfig {
     pub fanout_instances: Vec<String>,
 }
 
+
 impl CaptureConfig {
     /// A capture for `symbol` writing into `output_dir`.
     ///
@@ -331,7 +332,7 @@ fn wall_time_ms() -> u64 {
 }
 
 #[cfg(unix)]
-fn start_strategy_fanout(
+pub(crate) fn start_strategy_fanout(
     instances: &[String],
     symbol: &str,
     failed: Arc<AtomicBool>,

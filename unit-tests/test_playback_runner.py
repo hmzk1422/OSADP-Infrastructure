@@ -328,11 +328,11 @@ class PlaybackRunnerTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="uets-example-parity-") as temp:
             directory = Path(temp)
-            input_path = directory / "prices.jsonl"
-            rust_output = directory / "playback.jsonl"
+            input_path = directory / "prices.csv"
+            rust_output = directory / "playback.csv"
             input_path.write_text(
-                "".join(json.dumps({"timestamp_ms": index, "price": price}) + "\n"
-                        for index, price in enumerate(prices)),
+                "timestamp_ms,price\n"
+                + "".join(f"{index},{price}\n" for index, price in enumerate(prices)),
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -343,9 +343,9 @@ class PlaybackRunnerTests(unittest.TestCase):
             })
             result = subprocess.run(
                 [
-                    "cargo", "run", "--quiet", "--manifest-path",
-                    str(ROOT / "uets_hot" / "Cargo.toml"), "--bin",
-                    "example_strategy_parity",
+                    "cargo", "test", "--quiet", "--manifest-path",
+                    str(ROOT / "uets_hot" / "Cargo.toml"), "--test",
+                    "example_strategy_parity", "--", "--nocapture",
                 ],
                 cwd=ROOT,
                 env=env,
@@ -357,11 +357,10 @@ class PlaybackRunnerTests(unittest.TestCase):
                 result.returncode, 0,
                 msg=f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
             )
-            rust_rows = [
-                json.loads(line)
-                for line in rust_output.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
+            import csv
+
+            with rust_output.open(newline="", encoding="utf-8") as output_file:
+                rust_rows = list(csv.DictReader(output_file))
             self.assertEqual(len(rust_rows), len(expected))
             for rust_row, expected_row in zip(rust_rows, expected):
                 index, dz, decision, position = expected_row

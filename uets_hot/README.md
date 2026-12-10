@@ -14,8 +14,10 @@ cargo run --bin dev_test -- diag [symbol] [dir]     : symbol, output dir
 cargo run --bin dev_test -- strategies [name]     : strategy name (optional)
 cargo run --bin dev_test -- strategy <name> <symbol>     : strategy name, symbol (ofmr btc, ofmr eth, ...)
 cargo run --release --bin dev_test -- run [<strategy>@<asset> ...] : launch the TUI and isolated workers
-cargo run --bin dev_test -- playback          : run YAML-selected offline playback
-cargo run --release --bin dev_test -- run <strategy>@pwf|mc|cpcv ... : run offline research jobs
+cargo run --bin dev_test -- playback          : run offline research playback (reports only)
+cargo run --bin dev_test -- playback --folds <symbol> ... : OFMR purged walk-forward folds over merged Parquet (playback data source)
+cargo run --bin dev_test -- replay <symbol> <strategy>@<asset> ... : replay a recording into strategy sockets (mode: playback)
+cargo run --release --bin dev_test -- run <strategy>@pwf|rpwf|mc|cpcv ... : run offline research jobs
 cargo run --bin dev_test -- user-stream     : none (needs API key)
 cargo run --bin dev_test -- user-stream-ws     : none (needs API key)
 docker compose -f docker-compose.dev.yml --profile live run --rm uets-live
@@ -219,9 +221,16 @@ development records, not a reconciled account ledger.
 
 # Research playback
 
+`mode: playback` in `execution.yaml` is not this evaluator: it runs the live
+supervisor and workers above, with the `replay` feed publishing a recorded
+capture onto their sockets (see the repository README). The section below is
+the offline research evaluator, reached with `dev_test playback` or a
+`strategy@pwf|mc|cpcv` selector.
+
 Research playback is independent of live execution and never submits exchange
-orders. Three system configs select the method: `execution_pwf.yaml`,
-`execution_mc.yaml`, and `execution_cpcv.yaml`. Select a compiled bundle and
+orders. Four system configs select the method: `execution_pwf.yaml`,
+`execution_rpwf.yaml` (randomized purged walk-forward), `execution_mc.yaml`,
+and `execution_cpcv.yaml`. Select a compiled bundle and
 symbol as `strategy@ticker`; for example, `example_strategy@ethusdt`. For the
 online PWF config:
 
@@ -242,7 +251,11 @@ also accepts the momentum baseline; OFMR's full model/features are evaluated
 through its dedicated local CryptoL2/state-space path, not approximated by
 price-only online data.
 
-CPCV and Monte Carlo use their own YAML files and accept strategy/ticker
+RPWF keeps the same purged out-of-sample folds as PWF and resamples them into
+seeded random contiguous blocks (`playback.rpwf`: `iterations`, `seed`,
+`min_chunks`/`max_chunks`, `min_chunk_folds`/`max_chunk_folds`), matching
+`uets_tools/commands/pipelines/randomized_ofmr_pwf.py`. CPCV and Monte Carlo
+use their own YAML files and accept strategy/ticker
 overrides; their strategy and symbol lists are system defaults, not fixed
 OFMR/BTC settings. Local CryptoL2 Parquet is projected and aggregated before
 materialization. Results and equity paths are written under

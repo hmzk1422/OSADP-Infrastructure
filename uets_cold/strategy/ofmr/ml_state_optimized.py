@@ -1,88 +1,126 @@
+
 """
 Enhanced ML State Space — Quant-Grade Feature Engineering for RSI Snapback
-==========================================================================
-POLARS PORT of the original pandas research script.
+============================================================================
 
-WHY THIS PORT EXISTS
----------------------
-polars' lazy, multithreaded, Rust-backed engine reads/aggregates large
-parquet files (and does the resampling-style feature engineering below)
-meaningfully faster than pandas. It does NOT speed up the walk-forward
-loop itself (LightGBM fit + SHAP + sklearn permutation_importance across
-N folds) — that's CPU-bound model fitting/explainability work on numpy
-arrays regardless of which dataframe library built them. This port keeps
-that section on numpy arrays at the LightGBM/SHAP/sklearn boundary, same
-as the original, and only changes the surrounding plumbing.
+Polars implementation of the original pandas research pipeline.
 
-WHAT ACTUALLY CHANGES BEHAVIOUR — READ THIS BEFORE TRUSTING THE OUTPUT
-------------------------------------------------------------------------
-polars has no index concept and several pandas idioms this script relied
-on heavily do NOT have 1:1 equivalents. Every one of the following was a
-real, silent behavioural mismatch caught by diffing this port's output
-against the original pandas script on synthetic data (three datasets:
-dense, sparse, and bursty/sparse-with-genuine-empty-bars) column-by-column
-until every feature matched to float64 noise (~1e-9). If you change the
-feature engineering later, re-run that kind of diff before trusting it —
-these are exactly the class of bug this file's own original comments
-describe having shipped before (research/live drift).
+OVERVIEW
+--------
+This version moves the data preparation and feature engineering stages
+from pandas to Polars. Polars' lazy execution and multithreaded engine
+provide faster parquet reads, aggregations, and resampling operations
+on large datasets.
 
-  1. `df.group_by_dynamic(...)` (polars' nearest `.resample()` equivalent)
-     SILENTLY DROPS bins with zero rows; pandas' `.resample(freq).agg()`
-     always returns one row per bin, NaN/0 for empty ones. Fixed via the
-     `dense_resample()` helper below, which reinserts every bin over a
-     regular grid and matches pandas' sum()-defaults-to-0 vs
-     last()/mean()-defaults-to-null behaviour per aggregation.
-  2. polars distinguishes float NaN from null — `drop_nulls()` does NOT
-     remove NaN. Any numpy array with `np.nan` (e.g. from `_pad_front`)
-     MUST be constructed with `nan_to_null=True` or it silently survives
-     what would have been a pandas `.dropna()`.
-  3. The final micro/macro join in the original
-     (`df_micro_shifted.join(df_macro_shifted, how='left').ffill()`) does
-     two different things at once: (a) broadcasts each bar's shifted
-     features across every second until the next bar closes — replicated
-     here with `join_asof(strategy="backward")` — AND (b) forward-fills
-     any bar whose OWN value was genuinely missing (e.g. `volume` on a
-     zero-trade bar, since pandas' `df_trades_1m` drops empty-trade bars
-     entirely rather than zero-filling them) from the previous bar. (b) is
-     a real quirk of the original pipeline, not a bug introduced here —
-     replicated via an explicit `pl.all().forward_fill()` on the
-     bar-level frame before the asof broadcast.
-  4. VPIN bucket-close times must be BINNED into the BAR_FREQ grid
-     (matching pandas' `.resample(BAR_FREQ).last()`, which assigns a
-     bucket to whichever bar's WINDOW CONTAINS its close time) rather than
-     asof-joined directly against each bar's left-edge timestamp — the
-     latter introduces a systematic one-bar lag.
-  5. `pandas.groupby(bucket).last()` (used in `deduplicate_to_bar`)
-     replaces the row's timestamp with the BUCKET FLOOR, not the actual
-     last observation's own timestamp. `polars.group_by(...).last()` keeps
-     the real last timestamp unless you explicitly overwrite it.
-  6. `calculate_zscore()` / other custom helpers in your real
-     `utils/indicators.py` are almost certainly pandas-Series-shaped. This
-     port reimplements a rolling z-score natively in polars
-     (`_pl_rolling_zscore`) rather than calling your real function, since
-     I don't have its source. VERIFY it matches your actual ddof/edge
-     behaviour, or port your real function to accept a polars column.
-     `get_wilders_rsi()` and `sma()` are untouched — they're called on
-     plain numpy arrays (`np.diff(...)` output) in both versions, so they
-     don't need to change.
+The walk-forward training pipeline remains unchanged. LightGBM fitting,
+SHAP calculations, and sklearn permutation importance still operate on
+NumPy arrays, so switching dataframe libraries does not materially
+change their execution time.
 
-WHAT THIS PORT DOES NOT VALIDATE
-----------------------------------
-I don't have your real `main/config.py`, `utils/indicators.py`, or
-`utils/engine.py`, or your actual parquet data — I validated this against
-a stub config + reimplemented indicators on synthetic orderbook/trade
-data (see the parity-check notes above). Before trusting this for
-anything live, run both the original and this port on the SAME real
-session data and diff every column — the `dense_resample`/asof-join
-patterns above are exactly the kind of thing that can look right and
-still be subtly wrong on data shaped differently than what I tested.
+PANDAS COMPATIBILITY
+--------------------
+Polars and pandas handle indexes, missing values, and resampling
+differently. The following differences required explicit handling to
+preserve the original feature calculations.
 
-------------------------------------------------------------------------
-2026-08-16 PATCH NOTE (see chat): normalized_return had a long-only bias
-baked into the triple-barrier labeling, not just in the R-multiple
-mapping. See _sequential_triple_barrier's docstring and STEP 5 below for
-the fix and why it had to happen in both places.
-------------------------------------------------------------------------
+1. EMPTY RESAMPLING BINS
+
+   Polars group_by_dynamic() omits bins containing no rows. Pandas
+   resample() retains them.
+
+   dense_resample() reconstructs the complete time grid and restores
+   the original aggregation behaviour, including zero-filled sums
+   and null values for operations such as last() and mean().
+
+2. NULL AND NaN HANDLING
+
+   Polars treats NaN and null as separate values. drop_nulls() does
+   not remove NaN values.
+
+   Arrays containing NaN, including those produced by _pad_front(),
+   must therefore be converted using nan_to_null=True when constructing
+   Polars Series if they are expected to behave like pandas dropna().
+
+3. MICRO/MACRO FEATURE ALIGNMENT
+
+   The original pandas pipeline shifts the micro and macro features,
+   joins them, and forward-fills missing values.
+
+   This involves two separate operations:
+
+   - Broadcasting the most recent completed bar's features across
+     subsequent timestamps.
+   - Carrying forward missing values within the bar-level data.
+
+   The Polars implementation handles the first operation with
+   join_asof(strategy="backward") and the second with forward_fill()
+   before the as-of join.
+
+   Both are necessary to preserve the original behaviour, particularly
+   for fields such as volume on bars without trades.
+
+4. VPIN BUCKET ALIGNMENT
+
+   VPIN bucket close times are assigned to the BAR_FREQ interval
+   containing their close time, matching pandas resample().last().
+
+   Joining directly against bar timestamps with an as-of join shifts
+   some observations by one bar. The bucket timestamps must first be
+   aligned to the bar frequency.
+
+5. BAR DEDUPLICATION
+
+   pandas groupby(bucket).last() retains the bucket's grouped timestamp
+   rather than the timestamp of the final observation.
+
+   Polars group_by().last() retains the original row timestamp.
+   deduplicate_to_bar() explicitly replaces it with the bucket floor
+   to maintain the original alignment.
+
+6. ROLLING INDICATORS
+
+   The original calculate_zscore() implementation depends on pandas
+   Series. Since the implementation of utils/indicators.py is not
+   included here, the Polars version uses _pl_rolling_zscore().
+
+   Its rolling window, degrees of freedom, and edge-case behaviour
+   should be checked against the original implementation.
+
+   get_wilders_rsi() and sma() remain unchanged. Both operate on
+   NumPy arrays and do not depend on pandas.
+
+VALIDATION
+----------
+The port was compared against the original pandas implementation
+using synthetic datasets covering:
+
+- Dense trading data.
+- Sparse trading data.
+- Bursty data with genuinely empty bars.
+
+Feature columns were compared individually, with differences within
+approximately 1e-9 for the tested datasets.
+
+This validates the tested cases, not every possible market condition.
+
+The original project dependencies and production data were not
+available during this port. In particular, main/config.py,
+utils/indicators.py, utils/engine.py, and the actual parquet datasets
+were not available for direct validation.
+
+Before using this implementation in production, run both pipelines
+against identical real trading sessions and compare every intermediate
+and final feature column.
+
+TRIPLE-BARRIER LABELING PATCH — 2026-08-16
+------------------------------------------
+Fixed a long-only bias in normalized_return.
+
+The issue affected both the triple-barrier labeling logic and the
+R-multiple mapping. Updating only the R-multiple calculation would
+have left the underlying labels biased.
+
+See _sequential_triple_barrier() and STEP 5 for the implementation.
 """
 
 import sys

@@ -9,7 +9,7 @@ L2 limit order books from historical exchange data.
 
 Designed for high-volume quantitative research and backtesting, with:
 
-- O(1) expected price-level mutation using HashMap
+- selectable B-tree and hash-map price-level implementations
 - strict update-sequence validation
 - integer price-tick representation
 - full-depth state reconstruction
@@ -95,8 +95,8 @@ Historical L2 Parquet
         ▼
      LobBook
         │
-        ├── bids: HashMap<PriceTick, Level>
-        └── asks: HashMap<PriceTick, Level>
+        ├── bids: BTreeMap or HashMap<PriceTick, Level>
+        └── asks: BTreeMap or HashMap<PriceTick, Level>
         │
         ▼
    UTC 00:00 boundary
@@ -109,21 +109,23 @@ The replay engine processes every historical update. There is no attempt to skip
 There is no general shortcut around the initial sequential replay. If the historical dataset contains n updates, all relevant updates must be processed at least once to establish the correct state. The optimization is therefore not to eliminate n. The optimization is to make the cost per update as small as possible and avoid repeating the historical reconstruction.
 1. Full-Depth Internal State: Engine maintains full book internally (Output levels/top-N depth as output only). Engine cannot retain only top 10 levels safely as if a top level disappears, a deeperlevel may immediately be part of the top 10.
 2. Price representation: Prices are represented as integer ticks rather than floating-point keys. For example with tick size 0.10, $42100.10 / 0.10 = 421001. This avoids floating point values as map keys and gives exact discrete price-level identity.
-3. Book data structure: The book uses `HashMap<PriceTick, Level>` for both sides (`bids: HashMap<PriceTick, Level>` and `asks: HashMap<PriceTick, Level>`). A level contains its current absolute quantity with `pub struct Level { pub quantity: f64, }`. Hashmap is used for the following.
+3. Book data structure: `btree_ver` uses `BTreeMap<PriceTick, Level>` for both sides; `hash_ver` uses `HashMap<PriceTick, Level>`. A level contains its current absolute quantity with `pub struct Level { pub quantity: f64, }`. Both variants support the following.
     - Locating existing price level
     - Inserting new price level
     - Updating existing level
     - Removing a level
-    
-The operations are O(1) expected with a hash table. This removes the
-O(log r) tree operation from the dominant mutation path. The trade-off is
-that ordered traversal is no longer maintained continuously and must be
-performed only when required.
+
+The B-tree operations are O(log r), where r is the number of active price
+levels, and maintain sorted order. Hash-map operations are O(1) expected, not
+guaranteed worst-case O(1); that variant maintains auxiliary heaps for best
+price candidates, which have separate costs. The current
+`orchestrator/run_lob.py` targets the B-tree CLI. These complexities describe
+price-level operations, not total event or replay cost.
 
 ### Alternative Design Choices
-BTreeMap naturally maintains a sorted price `BTreeMap<PriceTick, Level>` which makes best-price lookup very straightforward (best bid = largest key and best ask = smallest key). However, updates becomes O(log r) where r is the number of active price levels. With approximately 6000 active levels per side:
+BTreeMap naturally maintains a sorted price `BTreeMap<PriceTick, Level>` which makes best-price lookup very straightforward (best bid = largest key and best ask = smallest key). However, updates are O(log r) where r is the number of active price levels. With approximately 6000 active levels per side:
 $$log_2(6000) = 12.55$$
-A hashmap instead provides O(1) expected for the common mutation path. The trade-off is sorted traversal must be performed when it is actually needed. This engine therefore optimizes for the dominant operation of large numbers of sequential state mutations rather than continuously maintaining a globally sorted representation.
+A hashmap instead provides O(1) expected map access for the common mutation path, not a worst-case guarantee. Its auxiliary heap maintenance has separate costs. The hash variant trades continuously sorted representation for expected constant-time map operations. The B-tree variant remains the current orchestrator target.
 
 # Performance Benchmark
 placeholder

@@ -11,7 +11,6 @@ use chrono::{DateTime, Utc};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-pub mod crypto_l2;
 pub mod evaluation;
 
 /// One ordered item in a deterministic market-data replay.

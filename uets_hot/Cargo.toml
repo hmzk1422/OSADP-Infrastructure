@@ -33,6 +33,9 @@ tungstenite = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rocksdb = { version = "0.22", default-features = false, features = ["lz4"] }
+# Playback mode's historical Parquet sources (`playback::crypto_l2`).
+arrow = "53"
+parquet = { version = "53", features = ["arrow"] }
 uets_db = { path = "../uets_tools/pipelines/uets_db" }
 uets_gui = { path = "../uets_tools/pipelines/uets_gui" }
 libc = "0.2"
@@ -44,7 +47,3 @@ tempfile = "3"
 [[bin]]
 name = "dev_test"
 path = "executor/executor.rs"
-
-[[bin]]
-name = "example_strategy_parity"
-path = "executor/example_strategy_parity.rs"

@@ -2,27 +2,22 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
+use super::crypto_l2::{EventType, MergedRow, load_merged_parquet, prepare_playback};
+use crate::core::feature::FeatureRow;
+use crate::core::strategy::{Decision, MarketState, Position};
+use crate::strategy::ofmr::{
+    features::OfmrFeatures,
+    settings::Settings,
+    strategy::{OfmrStrategy, execution_barrier_fractions_from_features},
+};
+use crate::strategy::{ComputeFeatures, StateBuilder};
 use arrow::array::{
     Array, BooleanArray, Float64Array, Int32Array, Int64Array, LargeStringArray, StringArray,
     TimestampMicrosecondArray, UInt64Array,
 };
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use uets::core::feature::FeatureRow;
-use uets::core::strategy::{Decision, MarketState, Position};
-use uets::strategy::ofmr::{
-    features::OfmrFeatures,
-    settings::Settings,
-    strategy::{
-        OfmrStrategy, execution_barrier_fractions_from_features,
-    },
-};
-use uets::strategy::{ComputeFeatures, StateBuilder};
-use uets_trades::playback::crypto_l2::{
-    EventType, MergedRow, load_merged_parquet, prepare_playback,
-};
 
 const STATE_SPACE_FEATURES: [&str; 15] = [
     "spread_bps_z",
@@ -155,8 +150,7 @@ fn parity_update(
             if strategy.strategy(&market) != Decision::EnterLong {
                 return (0, 0.0);
             }
-            let (stop_fraction, _) =
-                execution_barrier_fractions_from_features(features, settings);
+            let (stop_fraction, _) = execution_barrier_fractions_from_features(features, settings);
             state.position = Position::Long;
             state.entry_price = price;
             state.entry_timestamp_ms = timestamp_ms;
@@ -728,14 +722,17 @@ fn run_state_space(
             fee_bps,
             periods_per_year,
         )?;
-        println!("{}", serde_json::json!({
-            "fold": index + 1,
-            "cumulative_return": metrics.cumulative_return,
-            "expectancy_per_trade": metrics.expectancy_per_trade,
-            "max_drawdown": metrics.max_drawdown,
-            "sortino": metrics.sortino,
-            "trades": metrics.trades,
-        }));
+        println!(
+            "{}",
+            serde_json::json!({
+                "fold": index + 1,
+                "cumulative_return": metrics.cumulative_return,
+                "expectancy_per_trade": metrics.expectancy_per_trade,
+                "max_drawdown": metrics.max_drawdown,
+                "sortino": metrics.sortino,
+                "trades": metrics.trades,
+            })
+        );
     }
     Ok(())
 }
@@ -880,8 +877,18 @@ fn invalid_data(message: impl Into<String>) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, message.into())
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args().skip(1);
+/// Evaluate OFMR out-of-sample over purged walk-forward folds.
+///
+/// This is the historical-Parquet data source of playback mode: `dev_test
+/// playback --folds ...` calls it, and the offline research evaluation
+/// (`python -m uets_hot.playback`) drives it with one `--fold-model` per fold.
+/// It prints one JSONL row per out-of-sample bar (`fold`, `timestamp_ms`,
+/// `price`, `position`, `risk_fraction`) unless `--output`/`PARITY_RUST_OUT`
+/// sends the rows to a parity CSV file (`timestamp_ms`, `price`, `decision`,
+/// `position`, `risk_fraction`, `Column_0`..`Column_14`) instead, which is the
+/// schema the Python counterpart writes for the Python/Rust comparator.
+pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = args.into_iter();
     let mut current_symbol = std::env::var("PARITY_SYMBOL")
         .ok()
         .filter(|value| !value.is_empty())
@@ -919,7 +926,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--output" => {
                 output_path = Some(PathBuf::from(
-                    args.next().ok_or("--output requires a JSONL path")?,
+                    args.next().ok_or("--output requires a CSV path")?,
                 ));
             }
             "--model" => {
@@ -1047,7 +1054,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("provide a purged --fold-model or an explicit parity --model".into());
     }
     if state_space_path.is_none() && files.is_empty() {
-        return Err("usage: playback_ofmr (--state-space PATH | --symbol SYMBOL --file PATH [--file PATH ...]) --fold-model START_MS END_MS MODEL_PATH [...]".into());
+        return Err("usage: dev_test playback --folds (--state-space PATH | --symbol SYMBOL --file PATH [--file PATH ...]) --fold-model START_MS END_MS MODEL_PATH [...]".into());
     }
     if state_space_path.is_some() && !files.is_empty() {
         return Err(
@@ -1099,7 +1106,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         {
             fs::create_dir_all(parent)?;
         }
-        Some(BufWriter::new(File::create(&path)?))
+        let mut writer = BufWriter::new(File::create(&path)?);
+        write_parity_header(&mut writer)?;
+        Some(writer)
     } else {
         None
     };
@@ -1266,14 +1275,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Position::Short => -1,
                     };
                     if emit_stdout {
-                        println!("{}", serde_json::json!({
-                            "symbol": symbol,
-                            "fold": fold_index + 1,
-                            "timestamp_ms": bar_second * 1_000,
-                            "price": report_price,
-                            "position": side,
-                            "risk_fraction": risk,
-                        }));
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "symbol": symbol,
+                                "fold": fold_index + 1,
+                                "timestamp_ms": bar_second * 1_000,
+                                "price": report_price,
+                                "position": side,
+                                "risk_fraction": risk,
+                            })
+                        );
                     }
                     if let Some(writer) = parity_output.as_mut() {
                         write_parity_row(
@@ -1470,14 +1482,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Position::Short => -1,
             };
             if emit_stdout {
-                println!("{}", serde_json::json!({
-                    "symbol": symbol,
-                    "fold": fold_index + 1,
-                    "timestamp_ms": second * 1_000,
-                    "price": report_price,
-                    "position": side,
-                    "risk_fraction": risk,
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "symbol": symbol,
+                        "fold": fold_index + 1,
+                        "timestamp_ms": second * 1_000,
+                        "price": report_price,
+                        "position": side,
+                        "risk_fraction": risk,
+                    })
+                );
             }
             if let Some(writer) = parity_output.as_mut() {
                 write_parity_row(
@@ -1534,6 +1549,14 @@ fn densify_seconds(rows: Vec<MergedRow>) -> Vec<MergedRow> {
     dense
 }
 
+fn write_parity_header(writer: &mut BufWriter<File>) -> Result<(), std::io::Error> {
+    write!(writer, "timestamp_ms,price,decision,position,risk_fraction")?;
+    for index in 0..15 {
+        write!(writer, ",Column_{index}")?;
+    }
+    writer.write_all(b"\n")
+}
+
 fn write_parity_row(
     writer: &mut BufWriter<File>,
     timestamp_ms: i64,
@@ -1543,29 +1566,13 @@ fn write_parity_row(
     risk_fraction: f64,
     features: &FeatureRow,
 ) -> Result<(), std::io::Error> {
-    let mut row = serde_json::json!({
-        "timestamp_ms": timestamp_ms,
-        "price": price,
-        "decision": decision,
-        "position": position,
-        "risk_fraction": risk_fraction,
-    });
+    write!(
+        writer,
+        "{timestamp_ms},{price},{decision},{position},{risk_fraction}"
+    )?;
     for index in 0..15 {
         let value = features.get(&format!("Column_{index}")).unwrap_or(0.0);
-        row.as_object_mut()
-            .expect("parity row is a JSON object")
-            .insert(format!("Column_{index}"), serde_json::json!(value));
+        write!(writer, ",{value}")?;
     }
-    serde_json::to_writer(&mut *writer, &row).map_err(std::io::Error::other)?;
     writer.write_all(b"\n")
-}
-
-fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("OFMR CryptoL2 playback failed: {error}");
-            ExitCode::FAILURE
-        }
-    }
 }

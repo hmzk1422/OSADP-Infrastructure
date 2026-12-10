@@ -43,8 +43,8 @@ speed target — every event is processed in timestamp order.
 ### Backtest workflow
 
 1. **Locate the merged Parquet file(s)** produced by `ingestion/CryptoL2/merge_events.py`.
-2. **Decode** them with `crypto_l2::load_merged_parquet(path)` → `Vec<MergedRow>`.
-3. **Prepare playback** with `crypto_l2::prepare_playback(rows, symbol)` → `Playback`
+2. **Decode** them with `uets::playback::crypto_l2::load_merged_parquet(path)` → `Vec<MergedRow>`.
+3. **Prepare playback** with `uets::playback::crypto_l2::prepare_playback(rows, symbol)` → `Playback`
    (decodes, stable-sorts, deduplicates, carries last mid forward across bookless rows,
    skips rows before the first book).
 4. **Replay** `playback.events` through `PlaybackBackend::replay_events(events, |backend, event| ...)`
@@ -54,7 +54,7 @@ speed target — every event is processed in timestamp order.
 ### Example
 
 ```rust
-use uets_trades::playback::crypto_l2::{load_merged_parquet, prepare_playback};
+use uets::playback::crypto_l2::{load_merged_parquet, prepare_playback};
 use uets_trades::playback::{MarketEvent, PlaybackBackend};
 use std::path::Path;
 
@@ -84,7 +84,7 @@ omitted, playback defaults to single-asset purged chronological walk-forward.
 mode: playback
 acceleration: 100
 playback:
-  method: cpcv # purged_walk_forward | parametric_monte_carlo | cpcv
+  method: cpcv # purged_walk_forward | randomized_purged_walk_forward | parametric_monte_carlo | cpcv
   max_abs_correlation: 0.5
   n_splits: 6
   n_test_splits: 2
@@ -144,7 +144,8 @@ cargo check
 - `src/backend.rs` — `ExecutionBackend` trait, `BackendError`, `ActionContext`, `LiveRouter`
 - `src/sim.rs` — `SimEngine`, `SimConfig`, `Book`, `Capital` (shared by paper + playback)
 - `src/playback/mod.rs` — `PlaybackBackend`, `replay_events()`, `MarketEvent`
-- `src/playback/crypto_l2.rs` — Parquet decode, stable sort, deduplicate, `prepare_playback()`
+- `uets_hot/executor/playback/crypto_l2.rs` — Parquet decode, stable sort, deduplicate,
+  `prepare_playback()` (`uets::playback::crypto_l2`), used by playback mode
 - `src/types.rs` — `Order`, `OrderRequest`, `TradeIntent`, `ExecutionEvent`, `FillEvent`, etc.
 - `src/calc/` — PnL, equity, capital, risk, performance metrics
 - `src/triple_barrier.rs` — `TripleBarrier` entry/exit risk logic

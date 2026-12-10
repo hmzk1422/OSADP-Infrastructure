@@ -5,6 +5,8 @@ pub mod aggregator;
 pub mod connectors;
 pub mod core;
 pub mod exchange;
+pub mod playback;
+pub mod replay;
 pub mod runtime_paths;
 #[path = "../strategy/mod.rs"]
 pub mod strategy;

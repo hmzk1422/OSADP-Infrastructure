@@ -44,6 +44,11 @@ class Settings:
         return self.db_root / "live_db"
 
     @property
+    def playback_db_root(self) -> Path:
+        """Daily runtime stores written by `mode: playback` (`uets_db/playback_db`)."""
+        return self.db_root / "playback_db"
+
+    @property
     def live_control_root(self) -> Path:
         return self.db_root / "live_control"
 

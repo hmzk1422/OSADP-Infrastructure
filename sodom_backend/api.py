@@ -368,6 +368,84 @@ def _session_counts(day: str) -> dict[str, Any]:
     }
 
 
+def _playback_runs() -> list[dict[str, Any]]:
+    """Per-day PnL of `mode: playback` runs, decoded from `uets_db/playback_db`.
+
+    Playback writes the same daily stores as a live session, only under its own
+    root, so the dashboards can show what a replayed day actually earned
+    instead of only the research `uets_db/playback` aggregates.
+    """
+    root = settings.playback_db_root
+    runs: list[dict[str, Any]] = []
+    for day in live.list_days(root):
+        try:
+            decoded = live.counts(day, root=root)
+        except live.LiveDbError as exc:
+            runs.append({"day": day, "error": str(exc)})
+            continue
+        counts = decoded.get("counts") or {}
+        latest: dict[str, dict[str, Any]] = {}
+        try:
+            sampled = live.read_day(
+                day, root=root, max_trades=0, max_portfolios=200, max_telemetry=0
+            )
+        except live.LiveDbError:
+            sampled = {}
+        for record in sampled.get("portfolios") or []:
+            instance = record.get("instance")
+            if not instance:
+                continue
+            timestamp = (record.get("timestamp") or {}).get("ms") or 0
+            current = latest.get(instance)
+            if current is None or timestamp >= current["timestamp_ms"]:
+                latest[instance] = {
+                    "instance": instance,
+                    "timestamp_ms": timestamp,
+                    "equity": record.get("equity"),
+                    "realized_pnl": record.get("realized_pnl"),
+                    "unrealized_pnl": record.get("unrealized_pnl"),
+                    "cumulative_return": record.get("cumulative_return"),
+                    "drawdown": record.get("drawdown"),
+                    "max_drawdown": record.get("max_drawdown"),
+                    "trade_count": record.get("trade_count"),
+                }
+        summaries = [
+            {
+                "session_id": summary.get("session_id"),
+                "final_equity": summary.get("final_equity"),
+                "cumulative_return": summary.get("cumulative_return"),
+                "max_drawdown": summary.get("max_drawdown"),
+                "sortino": summary.get("sortino"),
+                "trade_count": summary.get("trade_count"),
+                "portfolio_snapshots": summary.get("portfolio_snapshots"),
+                "finalized_at": summary.get("finalized_at"),
+            }
+            for summary in decoded.get("summaries") or []
+        ]
+        runs.append(
+            {
+                "day": day,
+                "label": f"Playback {day}",
+                "sessions": summaries,
+                "instances": sorted(latest.values(), key=lambda row: row["instance"]),
+                "trade_count": counts.get("trades", 0),
+                "portfolio_snapshots": counts.get("portfolios", 0),
+                "error": "; ".join(str(e.get("error")) for e in decoded.get("errors") or []) or None,
+            }
+        )
+    return runs
+
+
+@app.get("/api/playback-db")
+def playback_db_runs() -> dict[str, Any]:
+    """Playback-mode PnL by UTC day (`uets_db/playback_db`)."""
+    return {
+        "root": str(settings.playback_db_root),
+        "runs": _playback_runs(),
+        "reader": live.availability(),
+    }
+
+
 @app.get("/api/sessions")
 def sessions() -> dict[str, Any]:
     payload = []
@@ -377,6 +455,7 @@ def sessions() -> dict[str, Any]:
         payload.append(item)
     return {
         "sessions": payload,
+        "playback_runs": _playback_runs(),
         "reader": live.availability(),
     }
 

@@ -37,9 +37,7 @@ thiserror = "1"
 # Numeric
 rust_decimal = "1"
 
-# Arrow / Parquet for reading the CryptoL2 ingest merged table
-arrow = "53"
-parquet = { package = "parquet", version = "53", features = ["arrow"] }
+# Parallel replay evaluation
 rayon = "1"
 
 [dev-dependencies]

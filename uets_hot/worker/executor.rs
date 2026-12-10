@@ -14,6 +14,9 @@ use crate::exchange::ExecutionConnector;
 #[cfg(any(unix, test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExecutionMode {
+    /// Playback: same strategy/execution runtime as live-test, but the market
+    /// data comes from the replay feed instead of an exchange websocket.
+    Playback,
     LiveTest,
     Testnet,
     LiveTrade,
@@ -69,6 +72,7 @@ impl ExecutionConfig {
             match key.trim() {
                 "mode" => {
                     mode = Some(match value {
+                        "playback" => ExecutionMode::Playback,
                         "live-test" => ExecutionMode::LiveTest,
                         "testnet" => ExecutionMode::Testnet,
                         "live-trade" => ExecutionMode::LiveTrade,
@@ -122,13 +126,14 @@ impl OrderExecutor {
         let strategy_name = std::env::var("UETS_STRATEGY_NAME").unwrap_or_default();
         let is_playback = matches!(
             strategy_name.split_once('@').map(|(_, selector)| selector),
-            Some("pwf") | Some("mc") | Some("cpcv")
+            Some("pwf") | Some("rpwf") | Some("mc") | Some("cpcv")
         );
 
         let mode = if is_playback {
             "playback".to_string()
         } else {
             match config.mode {
+                ExecutionMode::Playback => "playback",
                 ExecutionMode::LiveTest => "live-test",
                 ExecutionMode::Testnet => "testnet",
                 ExecutionMode::LiveTrade => "live-trade",
@@ -139,7 +144,9 @@ impl OrderExecutor {
             None
         } else {
             match config.mode {
-                ExecutionMode::LiveTest => None,
+                // Playback and live-test both simulate locally: no venue
+                // connector, so no order can leave the process.
+                ExecutionMode::Playback | ExecutionMode::LiveTest => None,
                 ExecutionMode::Testnet => {
                     let (Some(api_key), Some(secret_key)) = (api_key, secret_key) else {
                         return Err(
