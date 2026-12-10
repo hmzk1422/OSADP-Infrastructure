@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "$(basename "${SCRIPT_DIR}")" == "deploy" ]]; then
+    ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+else
+    ROOT="${SCRIPT_DIR}"
+fi
 if [[ -n "${UETS_BIN:-}" ]]; then
     UETS_BIN="${UETS_BIN}"
 elif [[ -x "${ROOT}/bin/uets" ]]; then

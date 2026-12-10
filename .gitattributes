@@ -1,2 +1,4 @@
-/restart_uets.sh text eol=lf
+/deploy/cloud.sh text eol=lf
+/deploy/restart_uets.sh text eol=lf
+/deploy/run_uets_tmux.sh text eol=lf
 /unit-tests/production_check/crash_recovery_test.sh text eol=lf

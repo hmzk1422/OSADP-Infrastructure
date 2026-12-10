@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "$(basename "${SCRIPT_DIR}")" == "deploy" ]]; then
+    ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+else
+    ROOT="${SCRIPT_DIR}"
+fi
 SESSION="${UETS_TMUX_SESSION:-uets}"
 UETS_HOME="${UETS_HOME:-${HOME}/uets-data}"
 UETS_LIVE_DB="${UETS_LIVE_DB:-${UETS_HOME}/live_db}"
@@ -19,7 +24,12 @@ if tmux has-session -t "${SESSION}" 2>/dev/null; then
     exit 1
 fi
 
-printf -v launch_command '%q ' "${ROOT}/restart_uets.sh" "$@"
+if [[ -x "${ROOT}/deploy/restart_uets.sh" ]]; then
+    RESTART_SCRIPT="${ROOT}/deploy/restart_uets.sh"
+else
+    RESTART_SCRIPT="${ROOT}/restart_uets.sh"
+fi
+printf -v launch_command '%q ' "${RESTART_SCRIPT}" "$@"
 tmux new-session -d -s "${SESSION}" -c "${ROOT}" "sleep infinity"
 tmux set-window-option -t "${PANE}" remain-on-exit on
 tmux respawn-pane -k -t "${PANE}" "exec ${launch_command}"

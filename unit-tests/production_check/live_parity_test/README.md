@@ -16,21 +16,21 @@ Example for OFMR on one day of matched BTCUSDT data:
 
 ```powershell
 cargo run --manifest-path unit-tests\production_check\live_parity_test\Cargo.toml -- `
-  --data-path market_data\matched `
+  --data-path uets_db\matched `
   --symbol BTCUSDT `
   --tag 2025-06-30 `
   --python-program python `
-  --python-arg uetsc\strategy\ofmr\test_strategy_parity.py `
+  --python-arg uets_cold\strategy\ofmr\test_strategy_parity.py `
   --rust-env OFMR_CONFIDENCE_THRESHOLD=0.2 `
   --rust-program cargo `
   --rust-arg run `
   --rust-arg --manifest-path `
-  --rust-arg components\pipelines\uets_trades\Cargo.toml `
+  --rust-arg uets_tools\pipelines\uets_trades\Cargo.toml `
   --rust-arg --bin `
   --rust-arg playback_ofmr `
   --rust-arg -- `
   --rust-arg --model `
-  --rust-arg uetsh\models\ofmr\trader.txt `
+  --rust-arg uets_hot\models\ofmr\trader.txt `
   --feature-cols Column_0,Column_1,Column_2,Column_3,Column_4,Column_5,Column_6,Column_7,Column_8,Column_9,Column_10,Column_11,Column_12,Column_13,Column_14 `
   --trade-cols decision,position
 ```
@@ -48,11 +48,11 @@ show how to add a paired Python/Rust implementation:
 
 ```powershell
 python unit-tests\production_check\run_strategy_parity.py --strategy example_strategy
-python unit-tests\production_check\run_strategy_parity.py --strategy ofmr --data-path market_data\matched --symbol BTCUSDT --tag 2025-06-30
+python unit-tests\production_check\run_strategy_parity.py --strategy ofmr --data-path uets_db\matched --symbol BTCUSDT --tag 2025-06-30
 ```
 
 Keep the profile in `run_strategy_parity.py` aligned with each bundle under
-`uetsh\strategy\` and its research counterpart under `uetsc\strategy\`. New
+`uets_hot\strategy\` and its research counterpart under `uets_cold\strategy\`. New
 live bundles without a Python baseline must
 be called out explicitly rather than silently omitted from the profile.
 
@@ -65,11 +65,11 @@ study state space and fold models, run this from the repository root after
 `ml_state_optimized.py` has generated its artifacts:
 
 ```powershell
-.\venv\Scripts\python.exe uetsc\strategy\ofmr\test_ml_state_optimized_parity.py
+.\venv\Scripts\python.exe uets_cold\strategy\ofmr\test_ml_state_optimized_parity.py
 ```
 
 By default, the study-artifact test reads
-`uetsc\strategy\ofmr\models\state_space_btcusdt_720files.parquet`
+`uets_cold\strategy\ofmr\models\state_space_btcusdt_720files.parquet`
 and `build\walkforward_models\`. Pass `--state-space`, `--catalog`, or
 `--model-dir` to use artifacts from another study run. The two tests answer
 different questions: study features/scores and threshold signals are checked

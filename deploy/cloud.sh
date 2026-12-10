@@ -20,7 +20,7 @@
 # are called from `if` / `||`, so relying on it would delete data after a failure.
 #
 # Environment:
-#   UETS_LIVE_DB (or DB_ROOT)  live database root         (default: <repo>/market_data/live_db)
+#   UETS_LIVE_DB (or DB_ROOT)  live database root         (default: <repo>/uets_db/live_db)
 #   UETS_BIN                   UETS binary running `db ...` (default: dev_test)
 #   AWS_ARCHIVE_URI            s3://bucket/prefix           (required)
 #   ARCHIVE_STORAGE_CLASS      S3 storage class             (default: GLACIER_IR)
@@ -38,8 +38,13 @@ set -euo pipefail
 export LC_ALL=C
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "$(basename "${SCRIPT_DIR}")" == "deploy" ]]; then
+    REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+else
+    REPO_ROOT="${SCRIPT_DIR}"
+fi
 
-DB_ROOT="${UETS_LIVE_DB:-${DB_ROOT:-${SCRIPT_DIR}/market_data/live_db}}"
+DB_ROOT="${UETS_LIVE_DB:-${DB_ROOT:-${REPO_ROOT}/uets_db/live_db}}"
 ARCHIVE_TMP_DIR="${ARCHIVE_TMP_DIR:-/var/tmp/uets-archive-tmp}"
 DISK_THRESHOLD_PERCENT="${DISK_THRESHOLD_PERCENT:-90}"
 KEEP_RECENT_DAYS="${UETS_KEEP_RECENT_DAYS:-1}"

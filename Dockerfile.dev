@@ -1,5 +1,5 @@
 # =============================================================================
-# OSADP-Core -- DEV container (Linux, builds from source)
+# SODOM -- DEV container (Linux, builds from source)
 # =============================================================================
 # Why this exists: the websocket and socket work cannot be built or tested on
 # win32. `std::os::unix::net::UnixStream` is unix-only and tokio has no UDS on
@@ -57,8 +57,8 @@ COPY . .
 # Warm the target dir for the two crates so the first interactive `cargo run`
 # is not a cold 5-minute compile. Failure is tolerated: a cold image that works
 # beats a fast image that does not build.
-RUN cd components/pipelines/event_merger/live && cargo build --release \
-    && cd - && cd uetsh && cargo build --release --bin dev_test \
+RUN cd uets_tools/pipelines/event_merger/live && cargo build --release \
+    && cd - && cd uets_hot && cargo build --release --bin dev_test \
     || true
 
 # Non-root, but the source tree must stay writable: `cargo` writes target/ and

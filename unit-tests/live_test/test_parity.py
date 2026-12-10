@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -20,19 +20,24 @@ def _run_rust_parity(strategy: str, data_path: Path, symbol: str, tag: str) -> P
     out_dir.mkdir(parents=True, exist_ok=True)
     rust_out = out_dir / f"rust_{strategy}.csv"
 
-    # Use the example_strategy_parity binary or the strategy-specific runner
+    # The parity binary reads its inputs from PARITY_* environment variables
+    # (see uets_hot/executor/example_strategy_parity.rs); it takes no CLI flags.
     cargo_cmd = [
         "cargo", "run", "--quiet",
-        "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+        "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
         "--bin", "example_strategy_parity",
-        "--",
-        "--data-path", str(data_path),
-        "--symbol", symbol,
-        "--tag", tag,
-        "--python-out", str(out_dir / f"python_{strategy}.csv"),
-        "--rust-out", str(rust_out),
     ]
-    result = subprocess.run(cargo_cmd, cwd=ROOT, capture_output=True, text=True, timeout=300)
+    env = {
+        **os.environ,
+        "PARITY_DATA_PATH": str(data_path),
+        "PARITY_RUST_OUT": str(rust_out),
+        "PARITY_SYMBOL": symbol,
+        "PARITY_TAG": tag,
+        "PARITY_PYTHON_OUT": str(out_dir / f"python_{strategy}.csv"),
+    }
+    result = subprocess.run(
+        cargo_cmd, cwd=ROOT, capture_output=True, text=True, timeout=300, env=env
+    )
     if result.returncode != 0:
         raise RuntimeError(f"Rust parity failed: {result.stderr}")
     return rust_out
@@ -73,7 +78,7 @@ def _compare_csvs(python_path: Path, rust_path: Path, threshold: float = 0.9999)
 
 def test_ofmr_parity(verbose: bool = False) -> dict:
     """OFMR Rust strategy matches Python counterpart."""
-    data_path = ROOT / "market_data" / "matched"
+    data_path = ROOT / "uets_db" / "matched"
     if not data_path.exists():
         return {"passed": False, "message": f"data path not found: {data_path}"}
 
@@ -82,10 +87,10 @@ def test_ofmr_parity(verbose: bool = False) -> dict:
         python_out = ROOT / "build" / "production_check" / "ofmr" / "python_ofmr.csv"
         if not python_out.exists():
             # Generate Python side if missing
-            py_script = ROOT / "uetsc" / "strategy" / "ofmr" / "test_strategy_parity.py"
+            py_script = ROOT / "uets_cold" / "strategy" / "ofmr" / "test_strategy_parity.py"
             if py_script.exists():
                 subprocess.run(
-                    [sys.executable, str(py_script), "--model", "uetsh/models/ofmr/trader.txt"],
+                    [sys.executable, str(py_script), "--model", "uets_hot/models/ofmr/trader.txt"],
                     cwd=ROOT, env={**os.environ, "PARITY_DATA_PATH": str(data_path),
                                     "PARITY_PYTHON_OUT": str(python_out), "PARITY_SYMBOL": "BTCUSDT"},
                     check=True, timeout=300,
@@ -109,7 +114,7 @@ def test_example_strategy_parity(verbose: bool = False) -> dict:
         rust_out = _run_rust_parity("example_strategy", fixture, "EXAMPLE", "smoke")
         python_out = ROOT / "build" / "production_check" / "example_strategy" / "python_example_strategy.csv"
         if not python_out.exists():
-            py_script = ROOT / "uetsc" / "strategy" / "example_strategy" / "parity.py"
+            py_script = ROOT / "uets_cold" / "strategy" / "example_strategy" / "parity.py"
             if py_script.exists():
                 env = {**os.environ,
                        "PARITY_DATA_PATH": str(fixture),

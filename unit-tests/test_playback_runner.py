@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from components.pipelines.uets_trades.src.playback_online import (
+from uets_tools.pipelines.uets_trades.src.playback_online import (
     PathMetrics,
     _render_paths_tui,
     _report,
@@ -30,8 +30,8 @@ from components.pipelines.uets_trades.src.playback_online import (
     _read_cryptol2_bars,
     read_cryptol2_offline,
 )
-import components.pipelines.uets_trades.src.playback_online as playback_module
-from components.commands.pipelines.randomized_ofmr_pwf import _sample_plan
+import uets_tools.pipelines.uets_trades.src.playback_online as playback_module
+from uets_tools.commands.pipelines.randomized_ofmr_pwf import _sample_plan
 
 
 def _write_cryptol2_fixtures(directory: Path, duration_seconds: int = 80) -> None:
@@ -127,8 +127,8 @@ class PlaybackRunnerTests(unittest.TestCase):
             self.assertEqual(playback_module._load_config(config_path)["method"], "cpcv")
 
     def test_state_space_manifest_paths_match_across_windows_and_docker(self) -> None:
-        host_path = r"C:\Users\trader\project\market_data\matched\BTCUSDT\part.parquet"
-        docker_path = "/workspace/market_data/matched/BTCUSDT/part.parquet"
+        host_path = r"C:\Users\trader\project\uets_db\matched\BTCUSDT\part.parquet"
+        docker_path = "/workspace/uets_db/matched/BTCUSDT/part.parquet"
         self.assertEqual(_canonical_manifest_path(host_path), _canonical_manifest_path(docker_path))
 
     def test_live_mode_is_not_accepted_by_playback_runner(self) -> None:
@@ -189,7 +189,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 sys.executable,
                 "-c",
                 (
-                    "import sys; import components.pipelines.uets_trades.src.playback_online; "
+                    "import sys; import uets_tools.pipelines.uets_trades.src.playback_online; "
                     "assert 'polars' not in sys.modules; "
                     "assert 'pandas' not in sys.modules"
                 ),
@@ -220,7 +220,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 json.dumps({
                     "models": [{
                         "fold": 1,
-                        "model": str(ROOT / "uetsh" / "models" / "ofmr" / "trader.txt"),
+                        "model": str(ROOT / "uets_hot" / "models" / "ofmr" / "trader.txt"),
                         "test_start_ms": 1_800_000_000_000 + warmup_seconds * 1_000,
                         "test_end_ms": (
                             1_800_000_000_000
@@ -254,7 +254,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "uetsh.playback",
+                    "uets_hot.playback",
                     "--config",
                     str(config_path),
                 ],
@@ -303,14 +303,14 @@ class PlaybackRunnerTests(unittest.TestCase):
         )
         np.testing.assert_array_equal(positions[:, 0], np.array([0.0, 0.0, 1.0, 1.0]))
 
-    def test_uetsc_research_and_uetsh_example_bundle_have_row_level_parity(self) -> None:
+    def test_uets_cold_research_and_uets_hot_example_bundle_have_row_level_parity(self) -> None:
         import os
 
-        from uetsc.strategy.example_strategy.feature import ExampleFeatures
-        from uetsc.strategy.example_strategy.strategy import ExampleStrategy
+        from uets_cold.strategy.example_strategy.feature import ExampleFeatures
+        from uets_cold.strategy.example_strategy.strategy import ExampleStrategy
 
         bundle = yaml.safe_load(
-            (ROOT / "uetsc" / "strategy" / "example_strategy" / "trade.yaml")
+            (ROOT / "uets_cold" / "strategy" / "example_strategy" / "trade.yaml")
             .read_text(encoding="utf-8")
         )
         features = ExampleFeatures(window=int(bundle["feature"]["window"]))
@@ -344,7 +344,7 @@ class PlaybackRunnerTests(unittest.TestCase):
             result = subprocess.run(
                 [
                     "cargo", "run", "--quiet", "--manifest-path",
-                    str(ROOT / "uetsh" / "Cargo.toml"), "--bin",
+                    str(ROOT / "uets_hot" / "Cargo.toml"), "--bin",
                     "example_strategy_parity",
                 ],
                 cwd=ROOT,
@@ -370,12 +370,12 @@ class PlaybackRunnerTests(unittest.TestCase):
                 self.assertEqual(int(rust_row["decision"]), decision)
                 self.assertEqual(int(rust_row["position"]), position)
 
-    def test_remote_market_data_route_uses_both_providers_for_playback(self) -> None:
+    def test_remote_uets_db_route_uses_both_providers_for_playback(self) -> None:
         import importlib
         from datetime import datetime, timezone
 
         runner_module = importlib.import_module(
-            "components.pipelines.uets_trades.src.playback_online.runner"
+            "uets_tools.pipelines.uets_trades.src.playback_online.runner"
         )
         start_date = "2025-07-01"
         start_ms = int(datetime(2025, 7, 1, tzinfo=timezone.utc).timestamp() * 1000)
@@ -396,7 +396,7 @@ class PlaybackRunnerTests(unittest.TestCase):
             with patch.object(runner_module, "PLAYBACK_DIR", Path(temp)):
                 with patch.object(
                     runner_module,
-                    "_ensure_remote_market_data",
+                    "_ensure_remote_uets_db",
                     return_value=(Path(temp) / "matched", start_date, "2025-07-02"),
                 ) as fetch:
                     with patch.object(
@@ -423,7 +423,7 @@ class PlaybackRunnerTests(unittest.TestCase):
         import importlib
 
         runner_module = importlib.import_module(
-            "components.pipelines.uets_trades.src.playback_online.runner"
+            "uets_tools.pipelines.uets_trades.src.playback_online.runner"
         )
         with tempfile.TemporaryDirectory(prefix="uets-remote-cache-") as temp:
             with patch.object(
@@ -431,7 +431,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 "run",
                 return_value=subprocess.CompletedProcess([], 0, "ok", ""),
             ) as run:
-                merged_root, start, end = runner_module._ensure_remote_market_data(
+                merged_root, start, end = runner_module._ensure_remote_uets_db(
                     "BTCUSDT",
                     {
                         "root": temp,
@@ -455,14 +455,14 @@ class PlaybackRunnerTests(unittest.TestCase):
         from datetime import datetime, timezone
 
         runner_module = importlib.import_module(
-            "components.pipelines.uets_trades.src.playback_online.runner"
+            "uets_tools.pipelines.uets_trades.src.playback_online.runner"
         )
         timestamps = int(datetime(2025, 7, 1, tzinfo=timezone.utc).timestamp() * 1000)
         timestamps = timestamps + np.arange(160, dtype=np.int64) * 1_000
         prices = (100.0 + np.sin(np.arange(160) / 4.0) + np.arange(160) / 100.0).reshape(-1, 1)
         playback = {
             "source": "cryptol2_remote",
-            "remote_market_data": {
+            "remote_uets_db": {
                 "symbol": "BTCUSDT",
                 "start_date": "2025-07-01",
                 "end_date": "2025-07-02",
@@ -481,7 +481,7 @@ class PlaybackRunnerTests(unittest.TestCase):
             with patch.object(runner_module, "PLAYBACK_DIR", Path(temp)):
                 with patch.object(
                     runner_module,
-                    "_ensure_remote_market_data",
+                    "_ensure_remote_uets_db",
                     return_value=(Path(temp) / "matched", "2025-07-01", "2025-07-02"),
                 ):
                     with patch.object(
@@ -513,7 +513,7 @@ class PlaybackRunnerTests(unittest.TestCase):
         import importlib
 
         runner_module = importlib.import_module(
-            "components.pipelines.uets_trades.src.playback_online.runner"
+            "uets_tools.pipelines.uets_trades.src.playback_online.runner"
         )
         methods = (
             "purged_walk_forward",
@@ -664,7 +664,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 self.assertEqual(len(timestamps_full), 20)
                 self.assertEqual(prices_full.shape, (20, 1))
                 np.testing.assert_allclose(prices[:, 0], prices_full[:5, 0])
-                cached = list((root / "market_data" / "playback" / "bar_cache").glob("*.bars.bin"))
+                cached = list((root / "uets_db" / "playback" / "bar_cache").glob("*.bars.bin"))
                 self.assertEqual(len(cached), 1)
                 self.assertEqual(cached[0].stat().st_size, 20 * 32)
                 del owner, timestamps, prices, timestamps_full, prices_full
@@ -681,7 +681,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 json.dumps({
                     "models": [{
                         "fold": 1,
-                        "model": str(ROOT / "uetsh" / "models" / "ofmr" / "trader.txt"),
+                        "model": str(ROOT / "uets_hot" / "models" / "ofmr" / "trader.txt"),
                         "test_start_ms": start_ms,
                         "test_end_ms": end_ms,
                         "test_rows": 2,
@@ -712,7 +712,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "uetsh.playback",
+                    "uets_hot.playback",
                     "--config",
                     str(config_path),
                 ],
@@ -781,7 +781,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                         [
                             sys.executable,
                             "-m",
-                            "uetsh.playback",
+                            "uets_hot.playback",
                             "--config",
                             str(config_path),
                         ],
@@ -832,7 +832,7 @@ class PlaybackRunnerTests(unittest.TestCase):
                     "cargo",
                     "run",
                     "--manifest-path",
-                    "uetsh/Cargo.toml",
+                    "uets_hot/Cargo.toml",
                     "--bin",
                     "dev_test",
                     "--",
@@ -860,7 +860,7 @@ if __name__ == "__main__":
         raise SystemExit(1)
     print("SUCCESSFUL")
 def test_cryptohft_rows_use_full_event_merger_schema():
-    from components.pipelines.uets_trades.src.playback_online.lazy_loader import (
+    from uets_tools.pipelines.uets_trades.src.playback_online.lazy_loader import (
         _event_merger_columns,
         _cryptohft_l2_rows_to_bars,
     )

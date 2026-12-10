@@ -1,0 +1,44 @@
+mode: live-test # playback | live-test | testnet | live-trade
+allow_live_trading: false
+tickers: [] # pre-loaded strategy@asset tickers, e.g. ofmr@btcusdt, ofmr@ethusdt
+
+playback:
+  method: purged_walk_forward # set via execution_pwf.yaml, execution_mc.yaml, or execution_cpcv.yaml
+  source: cryptol2_remote # fetch Binance aggTrades + CryptoHFTData L2 automatically
+  strategies: [example_strategy, ofmr]
+  symbols: [BTCUSDT, ETHUSDT]
+  bar_seconds: 300.0 # aggregate event prices into 5-minute bars for validation
+  max_abs_correlation: 0.5
+  n_splits: 6
+  n_test_splits: 2
+  playback_strategies: [] # pass strategy@ticker explicitly in playback mode
+  n_bootstrap: 500 # Monte Carlo bootstrap paths drawn from fitted distribution
+  max_paths: 100000
+  workers: 0 # 0 uses all available CPU cores
+  starting_capital: 10000.0
+  fee_bps: 0.0 # matches ml_state_optimized.py; set venue fees for net-of-fee playback
+  periods_per_year: 252.0
+
+  synthetic:
+    generator: synth2 # synth1 | synth2 | synth3
+    paths: 512
+    n_bars: 500
+    seed: 84
+    symbol: SYNTH
+    bar_seconds: 1.0
+
+  cryptol2_offline:
+    root: uets_db/matched
+    symbol: BTCUSDT
+    path_glob: uets_db/matched/{symbol}/merged_*.parquet
+    state_space_path: uets_cold/strategy/ofmr/models/state_space_btcusdt_720files.parquet
+    state_space_manifest: uets_cold/strategy/ofmr/models/manifest_btcusdt_720files.json
+  remote_uets_db:
+    root: uets_db
+    start_date: "2025-06-28"
+    end_date: "2025-07-01" # exclusive
+    binance_market: um
+    download_workers: 4
+    tick_size: 0.1
+    walk_forward:
+      model_catalog: build/walkforward_models/catalog.json\n

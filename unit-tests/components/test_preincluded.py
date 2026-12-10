@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 def _run_dev_test(args: list[str], timeout: int = 30) -> tuple[str, str, int]:
     """Run a dev_test subcommand and capture output."""
     cmd = ["cargo", "run", "--quiet",
-           "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+           "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
            "--bin", "dev_test", "--"] + args
     proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -33,7 +33,7 @@ def test_precision_initializes_at_bar_boundary(verbose: bool = False) -> dict:
     # This is tested by checking that feature computation aligns bars to timeframe boundaries
     cmd = [
         "cargo", "test", "--quiet",
-        "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+        "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
         "--", "feature::window",
     ]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
@@ -70,7 +70,7 @@ def test_preincluded_libraries_create_multiple_pairs(verbose: bool = False) -> d
     for strategy, symbol in pairs:
         cmd = [
             "cargo", "run", "--quiet",
-            "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+            "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
             "--bin", "dev_test",
             "--", "strategy", f"{strategy}@{symbol}",
         ]
@@ -94,7 +94,7 @@ def test_timeframe_alignment_5min(verbose: bool = False) -> dict:
     # This tests the RollingWindow / precision alignment logic
     cmd = [
         "cargo", "test", "--quiet",
-        "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+        "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
         "--", "window",
     ]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
@@ -107,7 +107,7 @@ def test_feature_row_emits_missing_not_zero(verbose: bool = False) -> dict:
     """Missing features emit insert_missing, never zero (no false signals)."""
     cmd = [
         "cargo", "test", "--quiet",
-        "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+        "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
         "--", "feature::row",
     ]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)

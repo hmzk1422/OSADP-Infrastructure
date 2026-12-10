@@ -5,7 +5,7 @@ import pandas as pd
 
 def test_spearman_ties_matches_scipy():
     from scipy.stats import spearmanr
-    from strategy_system.strategy.moe.gp.jit_kernels import spearman_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import spearman_kernel
     rng = np.random.default_rng(7)
     a = np.round(rng.normal(size=2000) * 2) / 2
     b = np.round(2 * a + rng.normal(size=2000) * 0.5)
@@ -16,7 +16,7 @@ def test_spearman_ties_matches_scipy():
 
 
 def test_spearman_nan_handling_matches():
-    from strategy_system.strategy.moe.gp.jit_kernels import spearman_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import spearman_kernel
     a = np.array([1.0, np.nan, 3.0, np.inf, 5.0])
     b = np.array([2.0, 1.0, np.nan, 4.0, 5.0])
     rho, cnt = spearman_kernel(a, b)
@@ -25,7 +25,7 @@ def test_spearman_nan_handling_matches():
 
 
 def test_spearman_constant_returns_nan():
-    from strategy_system.strategy.moe.gp.jit_kernels import spearman_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import spearman_kernel
     rho, cnt = spearman_kernel(np.ones(100), np.arange(100, dtype=float))
     assert cnt == 100
     assert not np.isfinite(rho)
@@ -33,7 +33,7 @@ def test_spearman_constant_returns_nan():
 
 def test_blockwise_matches_per_block_scipy():
     from scipy.stats import spearmanr
-    from strategy_system.strategy.moe.gp.jit_kernels import blockwise_spearman_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import blockwise_spearman_kernel
     rng = np.random.default_rng(3)
     n = 1000
     v = rng.normal(size=n)
@@ -51,7 +51,7 @@ def test_blockwise_matches_per_block_scipy():
 
 
 def test_batch_matches_serial():
-    from strategy_system.strategy.moe.gp.jit_kernels import batch_spearman_kernel, spearman_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import batch_spearman_kernel, spearman_kernel
     rng = np.random.default_rng(11)
     vals = rng.normal(size=(8, 500))
     tgts = vals * 0.7 + rng.normal(size=(8, 500)) * 0.3
@@ -63,7 +63,7 @@ def test_batch_matches_serial():
 
 
 def test_rolling_mean_matches_pandas():
-    from strategy_system.strategy.moe.gp.jit_kernels import rolling_mean_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import rolling_mean_kernel
     rng = np.random.default_rng(5)
     x = (rng.normal(size=500) * 10).astype(np.float32)
     x[::37] = np.nan
@@ -74,7 +74,7 @@ def test_rolling_mean_matches_pandas():
 
 
 def test_rolling_std_matches_pandas():
-    from strategy_system.strategy.moe.gp.jit_kernels import rolling_std_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import rolling_std_kernel
     rng = np.random.default_rng(5)
     x = (rng.normal(size=500) * 10).astype(np.float32)
     x[::37] = np.nan
@@ -85,7 +85,7 @@ def test_rolling_std_matches_pandas():
 
 
 def test_lag_diff_match_pandas():
-    from strategy_system.strategy.moe.gp.jit_kernels import lag_kernel, diff_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import lag_kernel, diff_kernel
     x = np.arange(20, dtype=np.float32)
     assert np.allclose(lag_kernel(x, 3).astype(float),
                        pd.Series(x.astype(float)).shift(3).to_numpy(), equal_nan=True)
@@ -95,7 +95,7 @@ def test_lag_diff_match_pandas():
 
 
 def test_windowsum_nan_aware():
-    from strategy_system.strategy.moe.gp.feature_cache import build_temporal_cache
+    from uets_cold.strategy.moe.gp.feature_cache import build_temporal_cache
     df = pd.DataFrame({"a": [1.0, np.nan, 3.0, 4.0, 5.0, 6.0]})
     c = build_temporal_cache(df, (3,))
     got = c.get("__windowsum__a__3")
@@ -106,7 +106,7 @@ def test_windowsum_nan_aware():
 def test_quantize_ties_documented():
     """Ties follow Decimal ROUND_HALF_UP (pack CHECK 861), not numpy half-even."""
     from decimal import ROUND_HALF_UP, Decimal
-    from strategy_system.strategy.moe.gp.jit_kernels import quantize_tick_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import quantize_tick_kernel
     ties = np.array([100.005, 100.015, 100.025])
     got = quantize_tick_kernel(ties, 0.01)
     assert list(got) == [100.01, 100.02, 100.03]
@@ -119,7 +119,7 @@ def test_quantize_ties_documented():
 
 
 def test_barrier_sim_matches_python_loop():
-    from strategy_system.strategy.moe.gp.jit_kernels import barrier_sim_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import barrier_sim_kernel
     rng = np.random.default_rng(9)
     n, H = 500, 30
     entry = 100 + rng.normal(size=n).cumsum() * 0.05
@@ -153,7 +153,7 @@ def test_barrier_sim_matches_python_loop():
 
 
 def test_excursion_matches_vectorized():
-    from strategy_system.strategy.moe.gp.jit_kernels import excursion_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import excursion_kernel
     rng = np.random.default_rng(1)
     n, H = 2000, 30
     px = 100 + rng.normal(size=n).cumsum() * 0.1
@@ -177,7 +177,7 @@ def test_excursion_matches_vectorized():
 
 
 def test_elapsed_err_matches_merge_asof():
-    from strategy_system.strategy.moe.gp.jit_kernels import elapsed_err_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import elapsed_err_kernel
     rng = np.random.default_rng(4)
     n = 2000
     idx = pd.date_range("2025-01-01", periods=n, freq="100ms", tz="UTC")
@@ -203,8 +203,8 @@ def test_elapsed_err_matches_merge_asof():
 
 
 def test_gp_cache_matches_pandas_eval():
-    from strategy_system.strategy.moe.gp.grammar import Node, evaluate_expression
-    from strategy_system.strategy.moe.gp.feature_cache import (
+    from uets_cold.strategy.moe.gp.grammar import Node, evaluate_expression
+    from uets_cold.strategy.moe.gp.feature_cache import (
         build_temporal_cache, evaluate_expression_cached)
     rng = np.random.default_rng(2)
     n = 500
@@ -265,7 +265,7 @@ def _quantize_values():
 
 
 def test_quantize_tick_kernel_matches_decimal_round_half_up():
-    from strategy_system.strategy.moe.gp.jit_kernels import quantize_tick_kernel
+    from uets_cold.strategy.moe.gp.jit_kernels import quantize_tick_kernel
     vals = _quantize_values()
     for tick in (0.01, 0.1, 1.0, 0.5, 0.25):
         got = quantize_tick_kernel(vals, tick)
@@ -276,7 +276,7 @@ def test_quantize_tick_kernel_matches_decimal_round_half_up():
 
 
 def test_quantize_tick_scalar_matches_kernel_and_decimal():
-    from strategy_system.strategy.moe.gp.jit_kernels import (
+    from uets_cold.strategy.moe.gp.jit_kernels import (
         quantize_tick_kernel, quantize_tick_scalar)
     vals = _quantize_values()[::7]
     for tick in (0.01, 0.5, 1.0):
@@ -292,7 +292,7 @@ def test_quantize_tick_scalar_matches_kernel_and_decimal():
 
 
 def test_loader_quantize_price_matches_decimal():
-    from strategy_system.exchange.loader import quantize_price
+    from uets_cold.exchange.loader import quantize_price
     vals = _quantize_values()
     ref = np.array([_decimal_ref(v, 0.01) for v in vals], dtype=np.float64)
     out = quantize_price(pd.Series(vals), 0.01)
@@ -309,7 +309,7 @@ def test_loader_quantize_price_matches_decimal():
 
 
 def test_triple_barrier_quantize_price_matches_decimal():
-    from strategy_system.strategy.moe.outcome.triple_barrier import quantize_price
+    from uets_cold.strategy.moe.outcome.triple_barrier import quantize_price
     vals = _quantize_values()
     ref = np.array([_decimal_ref(v, 0.01) for v in vals], dtype=np.float64)
     fin = np.isfinite(vals)
@@ -323,7 +323,7 @@ def test_triple_barrier_quantize_price_matches_decimal():
 
 
 def test_elapsed_errors_matches_legacy_pandas():
-    from strategy_system.strategy.moe.outcome.tb_stage import (
+    from uets_cold.strategy.moe.outcome.tb_stage import (
         _elapsed_errors_pandas, elapsed_errors)
     rng = np.random.default_rng(9)
     n = 3000
@@ -351,7 +351,7 @@ def test_elapsed_errors_matches_legacy_pandas():
 
 
 def test_spearman_wrapper_matches_pandas_reference():
-    from strategy_system.strategy.moe.gp.evolution import _spearman
+    from uets_cold.strategy.moe.gp.evolution import _spearman
     rng = np.random.default_rng(21)
     n = 1500
     a = np.round(rng.normal(size=n) * 3) / 3.0
@@ -373,7 +373,7 @@ def test_spearman_wrapper_matches_pandas_reference():
 
 
 def test_blockwise_wrapper_matches_legacy_blocks():
-    from strategy_system.strategy.moe.gp.evolution import _blockwise_spearman
+    from uets_cold.strategy.moe.gp.evolution import _blockwise_spearman
     rng = np.random.default_rng(23)
     n = 1200
     v = rng.normal(size=n)
@@ -409,7 +409,7 @@ def test_blockwise_wrapper_matches_legacy_blocks():
 
 
 def test_cache_prefix_equals_rebuild():
-    from strategy_system.strategy.moe.gp.feature_cache import build_temporal_cache
+    from uets_cold.strategy.moe.gp.feature_cache import build_temporal_cache
     rng = np.random.default_rng(29)
     n = 400
     df = pd.DataFrame({"a": rng.normal(size=n) * 10, "b": rng.normal(size=n)})
@@ -430,9 +430,9 @@ def test_cache_prefix_equals_rebuild():
 
 
 def test_constant_and_redundant_filters_cache_parity(monkeypatch):
-    from strategy_system.strategy.moe.gp import population as pop_mod
-    from strategy_system.strategy.moe.gp.feature_cache import build_temporal_cache
-    from strategy_system.strategy.moe.gp.grammar import Node
+    from uets_cold.strategy.moe.gp import population as pop_mod
+    from uets_cold.strategy.moe.gp.feature_cache import build_temporal_cache
+    from uets_cold.strategy.moe.gp.grammar import Node
     rng = np.random.default_rng(31)
     n = 600
     df = pd.DataFrame({"a": rng.normal(size=n), "b": rng.normal(size=n)})
@@ -461,7 +461,7 @@ def test_constant_and_redundant_filters_cache_parity(monkeypatch):
         raise RuntimeError("cache disabled in test")
 
     monkeypatch.setattr(
-        "strategy_system.strategy.moe.gp.feature_cache.build_temporal_cache", _boom)
+        "uets_cold.strategy.moe.gp.feature_cache.build_temporal_cache", _boom)
     pd_const = pop_mod.filter_constant_features(nodes, df, sample_mask=mask, cache=None)
     pd_red = pop_mod.filter_redundant_features(
         nodes, df, threshold=0.98, min_samples=30, sample_mask=mask, cache=None)
@@ -470,7 +470,7 @@ def test_constant_and_redundant_filters_cache_parity(monkeypatch):
 
 
 def test_entry_events_prefilter_validation():
-    from strategy_system.strategy.moe.outcome.triple_barrier import _entry_events
+    from uets_cold.strategy.moe.outcome.triple_barrier import _entry_events
     n = 50
     idx = pd.date_range("2025-01-01", periods=n, freq="1min", tz="UTC")
     data = pd.DataFrame({"px": np.full(n, 100.0), "sig": np.zeros(n)}, index=idx)
@@ -497,7 +497,7 @@ def test_simulate_barriers_kernel_matches_vectorized():
     """barrier_outcome_kernel (wired into simulate_barriers) must reproduce the
     original vectorized O(n*H) k-loop exactly: same path window, stop-wins-ties,
     NaN never hits, +inf hits, side-0/unscored rows stay outcome 0."""
-    from strategy_system.strategy.moe.outcome.triple_barrier import BarrierData, simulate_barriers
+    from uets_cold.strategy.moe.outcome.triple_barrier import BarrierData, simulate_barriers
     rng = np.random.default_rng(21)
     n, H = 1500, 30
     idx = pd.date_range("2025-01-01", periods=n, freq="1s", tz="UTC")
@@ -561,12 +561,12 @@ def test_run_tb_serial_and_threaded_identical(tmp_path):
     """moe.tb_workers=1 (serial) vs >1 (thread pool) must produce identical
     reports and identical exported latent metadata."""
     import json as _json
-    from strategy_system.strategy.moe.gp.gp_stage import GPStage
-    from strategy_system.strategy.moe.ops.export import (
+    from uets_cold.strategy.moe.gp.gp_stage import GPStage
+    from uets_cold.strategy.moe.ops.export import (
         GP_FEATURES_FILE, METADATA_FILE, REGIME_METADATA_FILE, REGIME_MODEL_FILE,
         latent_dir_name,
     )
-    from strategy_system.strategy.moe.strategy import run_tb
+    from uets_cold.strategy.moe.strategy import run_tb
 
     rng = np.random.default_rng(5)
     n = 4000
@@ -625,7 +625,7 @@ def test_run_tb_serial_and_threaded_identical(tmp_path):
 
 
 def test_repair_one_file_matches_pandas_reference():
-    from strategy_system.exchange.loader import (
+    from uets_cold.exchange.loader import (
         BTCTICK, MAX_SPREAD, _book_columns, _repair_one_file, quantize_price)
     rows = 40
     bid = np.full(rows, 108612.2)
@@ -664,7 +664,7 @@ def test_repair_one_file_matches_pandas_reference():
 
 
 def test_causal_feature_matrix_matches_pandas_reference():
-    from strategy_system.strategy.moe.outcome.triple_barrier import _causal_feature_matrix
+    from uets_cold.strategy.moe.outcome.triple_barrier import _causal_feature_matrix
     rng = np.random.default_rng(37)
     n = 300
     df = pd.DataFrame({

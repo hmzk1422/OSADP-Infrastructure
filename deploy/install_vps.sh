@@ -214,11 +214,11 @@ install -d -o uets -g uets -m 0750 \
 install -d -o uets -g uets -m 0750 /var/tmp/uets-archive-tmp
 install -d -o root -g root -m 0755 "${CONFIG_DIR}"
 
-if [[ -d "${APP_DIR}/uetsh/config" ]]; then
+if [[ -d "${APP_DIR}/uets_hot/config" ]]; then
     for config_file in execution.yaml execution_pwf.yaml execution_mc.yaml execution_cpcv.yaml ofmr.yaml; do
-        if [[ -f "${APP_DIR}/uetsh/config/${config_file}" ]]; then
-            cp -p -- "${APP_DIR}/uetsh/config/${config_file}" \
-                "${new_app}/uetsh/config/${config_file}"
+        if [[ -f "${APP_DIR}/uets_hot/config/${config_file}" ]]; then
+            cp -p -- "${APP_DIR}/uets_hot/config/${config_file}" \
+                "${new_app}/uets_hot/config/${config_file}"
         fi
     done
 fi

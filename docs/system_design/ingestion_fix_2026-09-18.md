@@ -253,13 +253,13 @@ tool, or layout constant sits outside the component any more.
 
 ### 7.1 Directory changes
 
-- Component: `scripts/` -> `library/python/` -> **`components/python/ingestion_L2/`**
+- Component: `scripts/` -> `library/python/` -> **`uets_tools/python/ingestion_L2/`**
   (`ingestion.py` was folded into `main.py`; `refresh_matched.py`,
   `_scan_snapshots.py` -> `scan_snapshots.py` and `_validate_replay.py` ->
   `validate_replay.py` moved inside).
 - New `datapaths.py` owns the whole tree, so a path change is a one-file edit.
-  Roots resolve as `--root` > `$MARKET_DATA_ROOT` > `<repo>/market_data`, and
-  `--root` always names the `market_data` directory itself.
+  Roots resolve as `--root` > `$MARKET_DATA_ROOT` > `<repo>/uets_db`, and
+  `--root` always names the `uets_db` directory itself.
 - New `main.py` is the single executor: `pipeline`, `download`, `convert`,
   `compress` / `decompress` / `repair`, `refresh-matched`, `scan-snapshots`,
   `validate-replay`, `migrate-layout`, `layout`. Stage flags are forwarded
@@ -271,7 +271,7 @@ tool, or layout constant sits outside the component any more.
 | `ingest_source/binance/<TICKER>/<dataset>/<DATE>/...` | `ingest_source/<TICKER>/<dataset>/<DATE>/...` |
 | `ingest_source/cryptohftdata/<TICKER>/orderbook/<DATE>/<HH>/...` | `ingest_source/<TICKER>/orderbook/<DATE>/<HH>/...` |
 | `parquet/<TICKER>/...` | `ingest_parquet/<TICKER>/...` |
-| `--root research/data_v2` | `--root market_data` |
+| `--root research/data_v2` | `--root uets_db` |
 
 The provider is no longer a path segment (the dataset name already implies it:
 `aggTrades`/`bookDepth` = Binance, `orderbook` = CryptoHFTData L2). The mapping
@@ -298,12 +298,12 @@ stamps `layout_version: 2`, and prunes the emptied provider dirs.
   top-down walk left empty `<dataset>/<DATE>/<HH>` shells behind.
 - **`refresh_matched.py`** no longer hard-codes the strategy package path. It
   discovers `<...>/MoE/data/live.py` under the repo root and imports it by its
-  relative dotted path (so `research` -> `strategies` -> `strategy_system`
+  relative dotted path (so `research` -> `strategies` -> `uets_cold`
   renames do not break ingestion), treats `dataconfig` as optional, and always
   passes ingestion layout paths explicitly to `fetch_source_data(...)` so a
   stale strategy-side path cannot silently match the wrong tree.
 - **`zstandard_fix.py`** gained `--symbol`/optional `--root` and defaults to
-  `<market_data>/ingest_parquet/<TICKER>/orderbook`.
+  `<uets_db>/ingest_parquet/<TICKER>/orderbook`.
 
 ### 7.3 Validation (re-run after the refactor)
 
@@ -317,7 +317,7 @@ stamps `layout_version: 2`, and prunes the emptied provider dirs.
 - `main.py validate-replay --start 2026-02-01 --end 2026-02-02`: 48 files,
   8,133,068 rows, 0 null best bid/ask, 0 crossed, 0 level-order violations,
   spread min 0.1 / max 3,935.3, bookDepth coverage 99.676%. Matches §6.3.
-- `main.py refresh-matched`: resolves `strategy_system.strategy.MoE.data`, then
+- `main.py refresh-matched`: resolves `uets_cold.strategy.MoE.data`, then
   reports that the strategy layer's own `import research.MoE.data.dataconfig`
   is stale (exit 2). The strategy-side import path is a strategy-layer change,
   outside ingestion; the ingestion trees are intact either way.

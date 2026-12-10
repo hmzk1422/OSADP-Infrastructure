@@ -13,11 +13,11 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strategy_system.exchange.loader import load_L2
-from strategy_system.strategy.moe.ops.export import export_gp_features
-from strategy_system.strategy.moe.ops.paths import models_dir_from_cfg
-from strategy_system.strategy.moe.ops.settings import load_settings
-from strategy_system.strategy.moe.strategy import run_gp_new
+from uets_cold.exchange.loader import load_L2
+from uets_cold.strategy.moe.ops.export import export_gp_features
+from uets_cold.strategy.moe.ops.paths import models_dir_from_cfg
+from uets_cold.strategy.moe.ops.settings import load_settings
+from uets_cold.strategy.moe.strategy import run_gp_new
 
 
 def main() -> None:

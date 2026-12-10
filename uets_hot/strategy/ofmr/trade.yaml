@@ -1,0 +1,36 @@
+# Strategy bundle marker: OFMR; feature entry: feature.rs; decision entry: strategy.rs.
+# Use the migrated UETS strategy values below. The research preset remains
+# available in uets_cold/strategy/ofmr/trade.yaml for research runs.
+preset: false
+model:
+  path: uets_hot/models/ofmr/trader.txt
+  threshold: 0.25
+  trade_direction: long
+feature:
+  htf_timeframe_secs: 300
+  ltf_timeframe_secs: 1
+  rsi_14_window: 14
+  rsi_2_window: 2
+  sma_14_window: 14
+  ma_slope_window: 5
+  price_roc_window_3: 3
+  price_roc_window_5: 5
+  rsi_z_window: 20
+  deeplob_z_window: 10
+  orderflow_z_window: 10
+  rsi_roc_window_3: 3
+  rsi_roc_window_5: 5
+  barrier_vol_bar_window: 20
+trade:
+  max_position_usd: 10000.0
+  min_order_size: 0.001
+  barrier_multiplier: 0.3 # stop = bar_vol_std * barrier_multiplier
+  rr_ratio: 10.0 # target = stop * rr_ratio
+  max_hold_seconds: 3000
+  label_horizon_seconds: 6000
+  embargo_seconds: 6000
+  lockout_seconds: 10.0
+  max_trades_per_hour: 300
+  rsi_filter_threshold: 30.0
+  min_barrier_pct: 0.00015
+  max_barrier_pct: 0.05

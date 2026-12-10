@@ -1,7 +1,7 @@
 # =============================================================================
 # Docker build-context exclusions.
 #
-# The repo is ~291 GB, overwhelmingly `market_data/` (280 GB of parquet and
+# The repo is ~291 GB, overwhelmingly `uets_db/` (280 GB of parquet and
 # csv). Docker tars the whole build context before it sends a byte to the
 # daemon, so without this the build spends minutes transferring data the image
 # never uses -- the measured transfer rate on this repo was ~15 MB/s against a
@@ -15,7 +15,7 @@
 
 # --- Market data: the single biggest item, 280 GB ---------------------------
 # Bind-mounted read/write in docker-compose.dev.yml instead.
-market_data/
+uets_db/
 
 # --- Python virtualenv: 6 GB, and the container has its own interpreter -----
 venv/

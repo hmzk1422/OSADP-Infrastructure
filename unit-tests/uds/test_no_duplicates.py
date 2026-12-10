@@ -9,14 +9,14 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
 def _list_uds_sockets() -> list[str]:
     """List active Unix domain sockets in the UETS sockets directory."""
-    sockets_dir = ROOT / "uetsh" / "sockets"
+    sockets_dir = ROOT / "uets_hot" / "sockets"
     if not sockets_dir.exists():
         return []
     return [p.name for p in sockets_dir.iterdir() if p.is_socket()]
@@ -31,7 +31,7 @@ def test_no_duplicate_feed_for_same_ticker(verbose: bool = False) -> dict:
     for strategy in strategies:
         cmd = [
             "cargo", "run", "--quiet",
-            "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+            "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
             "--bin", "dev_test",
             "--", "strategy", f"{strategy}@btcusdt",
         ]
@@ -60,7 +60,7 @@ def test_strategy_worker_is_unique_per_strategy_symbol(verbose: bool = False) ->
 
     cmd = [
         "cargo", "run", "--quiet",
-        "--manifest-path", str(ROOT / "uetsh" / "Cargo.toml"),
+        "--manifest-path", str(ROOT / "uets_hot" / "Cargo.toml"),
         "--bin", "dev_test",
         "--", "strategy", "ofmr@btcusdt",
     ]
@@ -78,7 +78,7 @@ def test_strategy_worker_is_unique_per_strategy_symbol(verbose: bool = False) ->
 
 def test_single_source_of_truth_per_ticker(verbose: bool = False) -> dict:
     """All strategies on btcusdt see identical market data (one source of truth)."""
-    sockets_dir = ROOT / "uetsh" / "sockets"
+    sockets_dir = ROOT / "uets_hot" / "sockets"
     if not sockets_dir.exists():
         return {"passed": True, "message": "No sockets directory yet (not running); design verified by code structure"}
 
