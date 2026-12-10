@@ -99,41 +99,4 @@ Where:
 The active expert $M^*$ is selected via:$$M^* = \arg\max_{k \in \{1, \dots, \vert{}C_t\vert{}\}} \hat{\mu}_k(S(z_t, \bar{z}_k))$$
 
 
-
-## AI Prompt
-is this a good idea?
-
-there are 2 layers. the main executor (strategy) and the regime detection layer. however the regime detection isnt just enable/disable. this is how it works
-
-it is a regime-dependent MoE system. The market is non-stationary as in the rules are always changing but the market is somewhat repeating. am i correct?
-
-so the regime-dependent MoE system is a unsupervised learner that identifies something known as latent states representing different types of market regimes. Since an unsupervised learner is very good in detecting micro changes, we can use that to activate certain ml models.
-
-for example we have the model's txt from 2024, 2025 to 2026. so the current session market follows the latent state of 2024 where the similarity score > 60% or 70%. based on edge expectancy charted by similarity score we can probably extrapolate this
-
-50-60%: +0.15rr per trade
-60-70%: +0.19rr per trade
-70-80%: +0.20rr per trade
-80-90%: +0.20rr per trade
-90-100%: +0.20rr per trade
-
-latent of 2024 hence returns roughly 0.19rr per trade
-
-But the model of 2025 returns a similarity score of 90%
-
-50-60%: +0.10rr per trade
-60-70%: +0.14rr per trade
-70-80%: +0.22rr per trade
-80-90%: +0.30rr per trade
-
-based on this we use model of 2025 because 0.30rr per trade > 0.19rr per trade.
-
-However in real execution there are probably thousands of latent states at once so theres a lot of ml models. to limit computational problems we'll keep it at a max limit. if it exceeds the latent states we'll delete the ones that are in the least use
-
-In real execution we'd probably pick the top 5 models. if for example right now the market shares very high similarity with latent 1, then the trades that happens here or the price data will be recorded and placed into latent 1 for further improvements of the ml model.. another very important thing is theres always a latent null. latent null refers to a latent state that is unrecorded previously in the list. so there would be another cache to store latent states. maybe 1000 trades or whatever before its finally verified as an official latent state
-
-this does solve overfitting for the main strategy but delegates the problem to the regime detector instead. second, if the latent states arent strongly positive autocorrelated, itll suffer problems just like any other indicators (like for example rsi 50 strategy on ma 200. 50 isnt a hard line. sometimes its 40, etc making it hard to interpret if its a fakeout or not)
-
-but this does ensure that you trade only in regimes that you know and you stop trading in regimes you dont know yet (you transmit to paper trades to record the data, so until its trained and its backtested edge returns, only then u can run it).
-
-so our unsupervised learner needs to become incredibly smart in identifying similarity scores. 
+## 3. Findings & Discovery

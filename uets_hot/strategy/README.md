@@ -51,8 +51,8 @@ supported local CryptoL2/state-space playback configuration; it is rejected
 by the price-only online runner instead of being silently replaced with a
 different strategy.
 
-The parity harness in `uets_hot/executor/example_strategy_parity.rs` evaluates
-the compiled live bundle on deterministic price rows. The Python research
+The parity test in `uets_hot/tests/example_strategy_parity.rs` evaluates the
+compiled live bundle on deterministic price rows. The Python research
 counterpart is `uets_cold/strategy/example_strategy/`; the parity test compares
 each row's feature, decision, and resulting position. It is a signal parity
 check, not evidence of profitability or exchange fill parity.

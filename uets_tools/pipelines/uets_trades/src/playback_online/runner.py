@@ -5,6 +5,7 @@ Implements canonically accurate:
   - Purged Walk-Forward      (train on complement, purge+embargo both sides, refit per fold)
   - Parametric Monte Carlo   (generate N paths, fit distribution, bootstrap resample)
   - Combinatorial Purged CV  (train on n_splits-n_test_splits folds, test on purged combos)
+  - Randomized Purged WF     (seeded contiguous blocks of purged OOS folds)
 
 All paths run through ``_run_one_path`` -- the UETS-compatible accounting engine
 (fees, turnover, drawdown, Sortino) identical to live-trade accounting.
@@ -28,6 +29,7 @@ import glob
 import hashlib
 import json
 import os
+import random
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -515,10 +517,13 @@ def _ofmr_walk_forward_metrics(
     if not isinstance(models, list) or not models:
         raise ValueError(f"OFMR fold catalog has no models: {catalog}")
 
+    # Playback is a mode of the trading CLI, not a separate binary: the fold
+    # engine is reached through `dev_test playback --folds`.
     command = [
         "cargo", "run", "--quiet", "--manifest-path",
-        str(ROOT / "uets_tools" / "pipelines" / "uets_trades" / "Cargo.toml"),
-        "--bin", "playback_ofmr", "--", "--symbol", symbol,
+        str(ROOT / "uets_hot" / "Cargo.toml"),
+        "--bin", "dev_test", "--", "playback", "--folds",
+        "--symbol", symbol,
     ]
     for path in files:
         command.extend(("--file", path))
@@ -1142,6 +1147,75 @@ def _canonical_purged_walk_forward(
         metrics.append(m)
     return metrics
 
+
+
+def _combine_fold_blocks(
+    blocks: list[list[PathMetrics]], starting_capital: float,
+) -> PathMetrics:
+    """Combine sampled contiguous fold blocks into one randomized path."""
+    folds = [metric for block in blocks for metric in block]
+    trades = sum(metric.trades for metric in folds)
+    expectancy = (
+        sum(metric.expectancy_per_trade * metric.trades for metric in folds) / trades
+        if trades else 0.0
+    )
+    multiple = 1.0
+    equity_path = [starting_capital]
+    for metric in folds:
+        multiple *= 1.0 + metric.cumulative_return
+        equity_path.append(starting_capital * multiple)
+    return PathMetrics(
+        cumulative_return=multiple - 1.0,
+        expectancy_per_trade=expectancy,
+        max_drawdown=max((metric.max_drawdown for metric in folds), default=0.0),
+        sortino=float(np.mean([metric.sortino for metric in folds])),
+        trades=trades,
+        equity_path=tuple(equity_path),
+        trade_returns=tuple(item for metric in folds for item in metric.trade_returns),
+    )
+
+
+def _randomized_purged_walk_forward(
+    fold_metrics: list[PathMetrics],
+    playback: dict[str, Any],
+) -> list[PathMetrics]:
+    """Randomized purged walk-forward over seeded contiguous fold blocks.
+
+    Mirrors ``uets_tools/commands/pipelines/randomized_ofmr_pwf.py``: each
+    iteration draws a random chunk count, assigns every chunk a random
+    contiguous block of purged out-of-sample folds, then combines the blocks
+    into one path. The folds themselves always come from the deterministic
+    purged split, so the seeded sampler is the only source of randomness.
+    """
+    settings = playback.get("rpwf", {})
+    if not isinstance(settings, dict):
+        raise ValueError("playback.rpwf must be a YAML mapping")
+    iterations = int(settings.get("iterations", 100))
+    seed = int(settings.get("seed", 84))
+    min_chunks = int(settings.get("min_chunks", 20))
+    max_chunks = int(settings.get("max_chunks", 50))
+    min_chunk_folds = int(settings.get("min_chunk_folds", 1))
+    max_chunk_folds = int(settings.get("max_chunk_folds", 4))
+    if iterations < 1:
+        raise ValueError("playback.rpwf.iterations must be positive")
+    if not 1 <= min_chunks <= max_chunks:
+        raise ValueError("playback.rpwf requires 1 <= min_chunks <= max_chunks")
+    if not 1 <= min_chunk_folds <= max_chunk_folds:
+        raise ValueError("playback.rpwf requires 1 <= min_chunk_folds <= max_chunk_folds")
+    if not fold_metrics:
+        raise ValueError("randomized purged walk-forward has no purged OOS folds")
+    rng = random.Random(seed)
+    fold_count = len(fold_metrics)
+    starting_capital = float(playback.get("starting_capital", 10_000.0))
+    runs: list[PathMetrics] = []
+    for _ in range(iterations):
+        blocks: list[list[PathMetrics]] = []
+        for _ in range(rng.randint(min_chunks, max_chunks)):
+            width = min(rng.randint(min_chunk_folds, max_chunk_folds), fold_count)
+            first = rng.randint(0, fold_count - width)
+            blocks.append(fold_metrics[first:first + width])
+        runs.append(_combine_fold_blocks(blocks, starting_capital))
+    return runs
 
 
 def _parametric_monte_carlo(
@@ -1850,8 +1924,14 @@ def _run_playback(
     n_bootstrap = int(playback.get("n_bootstrap", 500))
     n_bars = int(playback.get("n_bars", 500))
 
-    if method not in {"parametric_monte_carlo", "cpcv", "purged_walk_forward"}:
-        raise ValueError("playback.method must be parametric_monte_carlo, cpcv, or purged_walk_forward")
+    if method not in {
+        "parametric_monte_carlo", "cpcv", "purged_walk_forward",
+        "randomized_purged_walk_forward",
+    }:
+        raise ValueError(
+            "playback.method must be parametric_monte_carlo, cpcv, "
+            "purged_walk_forward, or randomized_purged_walk_forward"
+        )
     if (
         not np.isfinite(threshold)
         or not 0.0 <= threshold <= 1.0
@@ -1999,7 +2079,12 @@ def _run_playback(
     strategy_settings["periods_per_year"] = float(playback.get("periods_per_year", 252.0))
 
     # standardize strategy name: "ofmr@pwf", "ofmr@mc", "ofmr@cpcv"
-    method_short = {"purged_walk_forward": "pwf", "parametric_monte_carlo": "mc", "cpcv": "cpcv"}.get(method, method)
+    method_short = {
+        "purged_walk_forward": "pwf",
+        "randomized_purged_walk_forward": "rpwf",
+        "parametric_monte_carlo": "mc",
+        "cpcv": "cpcv",
+    }.get(method, method)
     strategy_name = f"{strategy_type}@{method_short}"
 
     _strategy_name = strategy_name  # set module-level for socket queries
@@ -2041,6 +2126,21 @@ def _run_playback(
                 cand_settings,
             )
         folds_or_combinations = len(metrics)
+
+    elif method == "randomized_purged_walk_forward":
+        if strategy_type == "ofmr" and source in {"cryptol2", "cryptol2_offline"}:
+            fold_metrics = _ofmr_walk_forward_metrics(playback, source, timeline_out=timeline)
+        elif prices is None or prices.shape[1] != 1:
+            raise ValueError(
+                "randomized_purged_walk_forward is single-asset; configure one symbol"
+            )
+        else:
+            fold_metrics = _canonical_purged_walk_forward(
+                prices, positions, risk_fractions,
+                playback, strategy_type, strategy_settings,
+            )
+        metrics = _randomized_purged_walk_forward(fold_metrics, playback)
+        folds_or_combinations = len(fold_metrics)
 
     elif method == "purged_walk_forward":
         if source == "state_space" and strategy_type == "ofmr":
@@ -2122,7 +2222,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument(
         "--method",
-        choices=("pwf", "mc", "cpcv", "purged_walk_forward", "parametric_monte_carlo"),
+        choices=(
+            "pwf", "rpwf", "mc", "cpcv",
+            "purged_walk_forward", "randomized_purged_walk_forward",
+            "parametric_monte_carlo",
+        ),
     )
     parser.add_argument("--strategy")
     parser.add_argument("--symbol")
@@ -2131,6 +2235,7 @@ def main(argv: list[str] | None = None) -> int:
         playback = _load_config(args.config)
         method = {
             "pwf": "purged_walk_forward",
+            "rpwf": "randomized_purged_walk_forward",
             "mc": "parametric_monte_carlo",
         }.get(args.method, args.method)
         _run_playback(

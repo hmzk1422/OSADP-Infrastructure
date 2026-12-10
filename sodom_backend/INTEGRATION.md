@@ -153,13 +153,19 @@ timeline. This gives the exact timestamps, simulated prices and position changes
 for every fold, so the results view can show a real window instead of aggregates
 only.
 
-**Remaining gap:** `mode: playback` in `uets_hot/config/execution_*.yaml` still
-dispatches to the offline research runner, not the live worker supervisor, so a
-playback run does **not** produce `live_db/<day>/{trades,portfolio}` RocksDB the
-way `live-test` does. Closing that means feeding replayed rows into the same
-Unix-socket worker pipeline (`run_live_system`) and letting `LiveDb` write the
-daily stores. That path is Linux/UDS-only and was not run on this Windows host;
-it is not claimed as done here.
+**Playback is a mode (implemented):** `mode: playback` in
+`uets_hot/config/execution_*.yaml` now runs the live supervisor
+(`run_live_system`), spawning the same workers as `live-test` and a `replay`
+feed that publishes recorded canonical rows to the same strategy sockets
+(`uets_hot/executor/replay.rs`). Simulated fills are the live-test path, and
+the workers write `playback_db/<day>/{trades,portfolio}` (a separate root, so a
+replay never resumes or pollutes a live session). The recording is selected by
+`playback.replay.path` or the newest `<SYMBOL>_*.jsonl` under
+`playback.replay.capture_dir`. Research selectors (`strategy@pwf|mc|cpcv`) and
+the `dev_test playback` subcommand still run the offline research runner.
+The replay feed supports recorded captures, not the parquet/remote sources of
+the research runner, and is Linux/UDS-only; it was compile- and unit-tested on
+this Windows host, not run end to end.
 
 ### 3.4 Live capture as a chart source
 

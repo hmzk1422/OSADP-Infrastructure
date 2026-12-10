@@ -48,9 +48,8 @@ fn default_out_dir() -> String {
         .to_string()
 }
 
-/// The executor's live strategy selection — test 2's subject.
-///
-/// `executor.rs` is the only place that decides *which* bundle runs. A
+
+/// `executor.rs` is the only place that decides which bundle runs. A
 /// selection swaps the whole [`LiveStrategy`] — state builder
 /// (`state_builder.rs`) and feature builder (`compute_feature.rs`) travel
 /// together — and a failed switch leaves the previous selection untouched,
@@ -143,7 +142,12 @@ fn print_help() {
          \x20 run <strategy>@pwf|mc|cpcv ... run offline research evaluations\n\
          \x20                         research runs before any requested live instances
          \x20                         live flag: --reuse-rocksdb resumes the last run session\n\
-         \x20 playback [--config PATH] run offline evaluation from the UETS YAML settings\n\
+         \x20 playback [--config PATH] run offline research evaluation (reports only)\n\
+         \x20 playback --folds SYMBOL   OFMR purged walk-forward folds over merged\n\
+         \x20                         Parquet (historical-parquet playback source)\n\
+         \x20 replay SYMBOL INSTANCE... [--path FILE]\n\
+         \x20                         feed a recorded capture into the strategy\n\
+         \x20                         sockets used by `run` in mode: playback\n\
          \x20 db [SESSION [STRAT@ASSET]]  inspect live_db contents (trades + portfolio + telemetry)\n\
          \x20 db days                    show daily RocksDB layout\n\
          \x20 db seal-days [TODAY]     mark completed UTC days whose databases are closed as sealed\n\
@@ -385,6 +389,7 @@ fn run_playback(args: &[String]) -> ExitCode {
 fn research_method(selector: &str) -> Option<&'static str> {
     match selector.to_ascii_lowercase().as_str() {
         "pwf" => Some("purged_walk_forward"),
+        "rpwf" => Some("randomized_purged_walk_forward"),
         "mc" => Some("parametric_monte_carlo"),
         "cpcv" => Some("cpcv"),
         _ => None,
@@ -404,6 +409,9 @@ fn configured_research_method() -> Result<String, String> {
         .unwrap_or("purged_walk_forward");
     match method.to_ascii_lowercase().as_str() {
         "pwf" | "purged_walk_forward" => Ok("purged_walk_forward".into()),
+        "rpwf" | "randomized_purged_walk_forward" => {
+            Ok("randomized_purged_walk_forward".into())
+        }
         "mc" | "parametric_monte_carlo" => Ok("parametric_monte_carlo".into()),
         "cpcv" => Ok("cpcv".into()),
         other => Err(format!(
@@ -437,9 +445,10 @@ fn validate_playback_run_requests(requested: &[String]) -> Result<(), String> {
         .find(|identity| !is_playback_request(identity))
     {
         return Err(format!(
-            "execution mode is 'playback', so 'run' accepts strategy@ticker (using the selected YAML method) or a legacy selector such as ofmr@pwf; \
-             '{identity}' is not a playback selector. To start a live worker, set mode to live-test, \
-             testnet, or live-trade in uets_hot/config/execution.yaml and use strategy@asset \
+            "execution mode is 'playback', so 'run' accepts strategy@ticker (replayed through \
+             the live worker pipeline) or a research selector such as ofmr@pwf; \
+             '{identity}' is neither. Live trading needs mode live-test, testnet, or \
+             live-trade in uets_hot/config/execution.yaml with strategy@asset \
              (for example ofmr@btcusdt)."
         ));
     }
@@ -454,7 +463,7 @@ fn run_research_batch(requested: &[String]) -> ExitCode {
     for identity in requested {
         let Some((strategy, selector)) = identity.split_once('@') else {
             eprintln!(
-                "invalid research selector '{identity}'; expected strategy@pwf, strategy@mc, or strategy@cpcv"
+                "invalid research selector '{identity}'; expected strategy@pwf, strategy@rpwf, strategy@mc, or strategy@cpcv"
             );
             continue;
         };
@@ -478,7 +487,7 @@ fn run_research_batch(requested: &[String]) -> ExitCode {
             }
         } else {
             eprintln!(
-                "invalid research selector '{identity}'; expected strategy@ticker or strategy@pwf|mc|cpcv"
+                "invalid research selector '{identity}'; expected strategy@ticker or strategy@pwf|rpwf|mc|cpcv"
             );
             continue;
         };
@@ -699,7 +708,11 @@ impl Drop for LiveProcesses {
 }
 
 #[cfg(unix)]
-fn run_live_system(requested: &[String], reuse_rocksdb: bool) -> Result<(), String> {
+fn run_live_system(
+    requested: &[String],
+    reuse_rocksdb: bool,
+    playback: bool,
+) -> Result<(), String> {
     use uets_gui::{Monitor, SocketSnapshotSource};
 
     let root = uets::runtime_paths::workspace_root();
@@ -710,9 +723,18 @@ fn run_live_system(requested: &[String], reuse_rocksdb: bool) -> Result<(), Stri
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let log_dir = root.join("logs").join("uets_hot");
     std::fs::create_dir_all(&log_dir).map_err(|error| error.to_string())?;
+    // Playback records into its own daily stores so a replay never looks like
+    // (or resumes) a live session; UETS_LIVE_DB still wins when set.
+    let default_db_root = strategy::live_db::default_live_db_root();
     let live_db_root = std::env::var("UETS_LIVE_DB")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| strategy::live_db::default_live_db_root());
+        .unwrap_or_else(|_| {
+            if playback {
+                default_db_root.with_file_name("playback_db")
+            } else {
+                default_db_root
+            }
+        });
     let session_id = choose_session_id(&live_db_root, reuse_rocksdb)?;
     // Read default tickers from execution.yaml
     let exec_config_path = uets::runtime_paths::execution_config_path();
@@ -766,6 +788,7 @@ fn run_live_system(requested: &[String], reuse_rocksdb: bool) -> Result<(), Stri
         active_file,
         instance_state_file,
         suppressing_persistence: false,
+        playback,
         last_telemetry_sample: std::time::Instant::now() - std::time::Duration::from_secs(1),
         initial_enables: Vec::new(),
         instances: std::collections::BTreeMap::new(),
@@ -1030,6 +1053,8 @@ struct LiveDashboard {
     active_file: PathBuf,
     instance_state_file: PathBuf,
     suppressing_persistence: bool,
+    /// `mode: playback` — feeds replay recordings instead of live captures.
+    playback: bool,
     last_telemetry_sample: std::time::Instant,
     initial_enables: Vec<String>,
     instances: std::collections::BTreeMap<String, ManagedInstance>,
@@ -1085,7 +1110,7 @@ impl LiveDashboard {
     fn add(&mut self, value: String) -> Result<(), String> {
         use uets_gui::{InstanceSnapshot, Statistics, publish_instance};
         let (strategy, asset) = parse_strategy_instance(&value)?;
-        if !crate::strategy::available_strategies().contains(&strategy) {
+        if !uets::strategy::available_strategies().contains(&strategy) {
             return Err(format!("'{strategy}' has no live UDS consumer yet"));
         }
         let identity = format!("{strategy}@{asset}");
@@ -1214,11 +1239,22 @@ impl LiveDashboard {
         }
         let file = format!("feed_{}.log", instance.asset);
         let log = Self::process_log(&self.log_dir, &file)?;
+        if self.playback {
+            // Fail here, with the asset and the searched directory, rather
+            // than five supervisor restarts later.
+            let settings = uets::replay::PlaybackReplaySettings::load()?;
+            settings.resolve(&instance.asset, None)?;
+        }
         let mut command = std::process::Command::new(&self.executable);
         command
             .current_dir(&self.root)
-            .env("UETS_GUI_SOCKET", &self.gui_socket)
-            .arg("feed")
+            .env("UETS_GUI_SOCKET", &self.gui_socket);
+        if self.playback {
+            command.arg("replay");
+        } else {
+            command.arg("feed");
+        }
+        command
             .arg(&instance.asset)
             .arg(identity)
             .stdout(std::process::Stdio::from(
@@ -1303,8 +1339,10 @@ impl LiveDashboard {
         const HEALTHY_RESET: Duration = Duration::from_secs(3600);
 
         let now = Instant::now();
+        let playback = self.playback;
         let mut restart = Vec::new();
         let mut errors = std::collections::BTreeMap::new();
+        let mut completed = Vec::new();
         for (identity, instance) in &mut self.instances {
             if !instance.enabled {
                 continue;
@@ -1317,6 +1355,7 @@ impl LiveDashboard {
             }
 
             let mut reason = None;
+            let mut playback_finished = false;
             for (name, child) in [
                 ("feed", &mut instance.feed),
                 ("worker", &mut instance.worker),
@@ -1325,6 +1364,9 @@ impl LiveDashboard {
                     match process.try_wait() {
                         Ok(Some(status)) => {
                             *child = None;
+                            if playback && name == "feed" && status.success() {
+                                playback_finished = true;
+                            }
                             reason.get_or_insert_with(|| format!("{name} exited with {status}"));
                         }
                         Ok(None) => {}
@@ -1337,6 +1379,11 @@ impl LiveDashboard {
                 } else {
                     reason.get_or_insert_with(|| format!("{name} process is not running"));
                 }
+            }
+
+            if playback_finished {
+                completed.push(identity.clone());
+                continue;
             }
 
             let Some(reason) = reason else {
@@ -1363,6 +1410,10 @@ impl LiveDashboard {
             }
         }
 
+        for identity in completed {
+            self.complete_playback(&identity);
+        }
+
         for (identity, reason) in restart {
             if let Err(error) = self.restart_instance(&identity, &reason) {
                 errors.insert(
@@ -1372,6 +1423,41 @@ impl LiveDashboard {
             }
         }
         errors
+    }
+
+    /// The replay feed reached the end of its recording. Playback is finite:
+    /// stop the worker (it would otherwise wait on its socket forever) and
+    /// report completion instead of scheduling a restart.
+    fn complete_playback(&mut self, identity: &str) {
+        use uets_gui::{SnapshotSource, publish_instance};
+        let Some(instance) = self.instances.get_mut(identity) else {
+            return;
+        };
+        if let Err(error) = stop_child(&mut instance.worker, &format!("{identity} worker")) {
+            eprintln!("[playback] {error}");
+        }
+        instance.enabled = false;
+        instance.healthy_since = None;
+        instance.restart_after = None;
+        instance.restart_attempts = 0;
+        let (strategy, asset) = (instance.strategy.clone(), instance.asset.clone());
+        let mut snapshot = self
+            .snapshots
+            .snapshot()
+            .instances
+            .into_iter()
+            .find(|snapshot| snapshot.identity() == identity)
+            .unwrap_or_default();
+        snapshot.strategy_id = strategy;
+        snapshot.asset_id = asset;
+        snapshot.statistics.status = Some("playback complete".into());
+        if let Err(error) = publish_instance(&self.gui_socket, &snapshot) {
+            eprintln!("[playback] publish completion for {identity}: {error}");
+        }
+        eprintln!("[playback] {identity} reached the end of its recording");
+        if let Err(error) = self.persist_instances() {
+            eprintln!("[playback] persist instance state after {identity}: {error}");
+        }
     }
 
     fn restart_instance(&mut self, identity: &str, reason: &str) -> Result<(), String> {
@@ -1607,7 +1693,11 @@ impl Drop for LiveDashboard {
 }
 
 #[cfg(not(unix))]
-fn run_live_system(_requested: &[String], _reuse_rocksdb: bool) -> Result<(), String> {
+fn run_live_system(
+    _requested: &[String],
+    _reuse_rocksdb: bool,
+    _playback: bool,
+) -> Result<(), String> {
     Err("the live UETS runner requires Unix-domain sockets; run it on Linux or in Docker".into())
 }
 
@@ -3813,7 +3903,23 @@ fn main() -> ExitCode {
                     eprintln!("{error}");
                     return ExitCode::FAILURE;
                 }
-                return run_research_batch(&requested);
+                // Playback is a mode, not a separate runner: a strategy@asset
+                // instance goes through the same live supervisor and sockets
+                // as live-test, with the replay feed as its market source.
+                let (research, live) = split_run_requests(&requested);
+                if !research.is_empty() {
+                    let result = run_research_batch(&research);
+                    if result != ExitCode::SUCCESS || live.is_empty() {
+                        return result;
+                    }
+                }
+                return match run_live_system(&live, false, true) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(error) => {
+                        eprintln!("UETS playback failed: {error}");
+                        ExitCode::FAILURE
+                    }
+                };
             }
             let (research, live) = split_run_requests(&requested);
             if !research.is_empty() {
@@ -3822,7 +3928,7 @@ fn main() -> ExitCode {
                     return result;
                 }
             }
-            return match run_live_system(&live, reuse_rocksdb) {
+            return match run_live_system(&live, reuse_rocksdb, false) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("UETS runtime failed: {error}");
@@ -3830,7 +3936,75 @@ fn main() -> ExitCode {
                 }
             };
         }
-        "playback" => return run_playback(&rest),
+        "playback" => {
+            // Playback mode's historical-Parquet fold evaluation: the same
+            // OFMR feature/model/barrier pipeline the live worker uses, run
+            // one model per purged walk-forward fold. It is a data source of
+            // playback, never a separate executable.
+            if rest.first().is_some_and(|argument| argument == "--folds") {
+                return match uets::playback::ofmr::run(rest[1..].iter().cloned()) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(error) => {
+                        eprintln!("OFMR fold playback failed: {error}");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            return run_playback(&rest);
+        }
+        "replay" => {
+            let mut path_override: Option<PathBuf> = None;
+            let mut positional: Vec<String> = Vec::new();
+            let mut arguments = rest.iter();
+            while let Some(argument) = arguments.next() {
+                if argument == "--path" {
+                    path_override = arguments.next().map(PathBuf::from);
+                } else {
+                    positional.push(argument.clone());
+                }
+            }
+            if positional.len() < 2 {
+                eprintln!("usage: dev_test replay SYMBOL INSTANCE... [--path FILE]");
+                return ExitCode::FAILURE;
+            }
+            let symbol = positional[0].to_ascii_uppercase();
+            let instances = positional[1..].to_vec();
+            let settings = match uets::replay::PlaybackReplaySettings::load() {
+                Ok(settings) => settings,
+                Err(error) => {
+                    eprintln!("{error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let path = match settings.resolve(&symbol, path_override.as_deref()) {
+                Ok(path) => path,
+                Err(error) => {
+                    eprintln!("{error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            // Strategy sockets are addressed relative to the workspace root,
+            // exactly as the live feed addresses them.
+            if let Err(error) = std::env::set_current_dir(uets::runtime_paths::workspace_root()) {
+                eprintln!("enter workspace root: {error}");
+                return ExitCode::FAILURE;
+            }
+            println!("replay:     {} -> {symbol}", path.display());
+            let config = uets::replay::ReplayConfig {
+                symbol,
+                path,
+                speed: settings.speed,
+                warmup_rows: settings.warmup_rows,
+                instances,
+            };
+            return match uets::replay::run(config) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("replay failed: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         "feed" => {
             if rest.len() < 2 {
                 eprintln!("usage: dev_test feed <symbol> <strategy>@<asset> [...]");

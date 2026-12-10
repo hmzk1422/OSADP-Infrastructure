@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -47,6 +48,7 @@ def availability() -> dict[str, Any]:
         "available": binary is not None,
         "path": str(binary) if binary else None,
         "root": str(settings.live_db_root),
+        "playback_root": str(settings.playback_db_root),
         "build": (
             "cargo build --release --manifest-path sodom_backend/db_reader/Cargo.toml"
             if binary is None
@@ -86,16 +88,19 @@ _cache = _Cache()
 def read_day(
     day: str,
     *,
+    root: Path | None = None,
     max_trades: int = 5000,
     max_portfolios: int = 2000,
     max_telemetry: int = 200,
     instance: str | None = None,
     refresh: bool = False,
 ) -> dict[str, Any]:
-    """Return one UTC day decoded from ``uets_db/live_db/<day>``.
+    """Return one UTC day decoded from ``root/<day>`` (``live_db`` by default).
 
-    ``max_*`` bounds how many records are returned; counts always describe the
-    whole store. Errors from individual stores are reported in ``errors``.
+    ``root`` selects another daily-store tree with the same layout, such as
+    ``uets_db/playback_db``. ``max_*`` bounds how many records are returned;
+    counts always describe the whole store. Errors from individual stores are
+    reported in ``errors``.
     """
     binary = reader_binary()
     if binary is None:
@@ -103,7 +108,8 @@ def read_day(
             "sodom_db_reader is not built; run "
             "`cargo build --release --manifest-path sodom_backend/db_reader/Cargo.toml`"
         )
-    key = (day, max_trades, max_portfolios, max_telemetry, instance)
+    root = root or settings.live_db_root
+    key = (str(root), day, max_trades, max_portfolios, max_telemetry, instance)
     if not refresh:
         cached = _cache.get(key)
         if cached is not None:
@@ -111,7 +117,7 @@ def read_day(
     command = [
         str(binary),
         "--root",
-        str(settings.live_db_root),
+        str(root),
         "--day",
         day,
         "--max-trades",
@@ -146,9 +152,21 @@ def read_day(
     return result
 
 
-def counts(day: str) -> dict[str, Any]:
+def counts(day: str, *, root: Path | None = None) -> dict[str, Any]:
     """Counts plus store errors for a day, without returning records."""
-    return read_day(day, max_trades=0, max_portfolios=0, max_telemetry=0)
+    return read_day(day, root=root, max_trades=0, max_portfolios=0, max_telemetry=0)
+
+
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def list_days(root: Path | None = None) -> list[str]:
+    """UTC day directories in a daily-store tree, newest first."""
+    root = root or settings.live_db_root
+    if not root.is_dir():
+        return []
+    days = [entry.name for entry in root.iterdir() if entry.is_dir() and _DAY_RE.match(entry.name)]
+    return sorted(days, reverse=True)
 
 
 def invalidate() -> None:

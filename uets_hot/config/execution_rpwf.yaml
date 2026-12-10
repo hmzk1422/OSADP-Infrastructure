@@ -1,0 +1,56 @@
+# System-wide RPWF evaluation settings: randomized purged walk-forward.
+#
+# Same purged out-of-sample folds as execution_pwf.yaml, but a seeded sampler
+# (playback.rpwf) draws a random chunk count per iteration and assigns each
+# chunk a random contiguous block of folds, mirroring
+# uets_tools/commands/pipelines/randomized_ofmr_pwf.py.
+#
+# Select a strategy@ticker at the CLI; strategy parameters live in that
+# strategy's trade.yaml:
+#   UETS_EXECUTION_CONFIG=uets_hot/config/execution_rpwf.yaml \
+#     cargo run --release --manifest-path uets_hot/Cargo.toml \
+#     --bin dev_test -- run ofmr@btcusdt
+mode: playback
+allow_live_trading: false
+playback:
+  method: randomized_purged_walk_forward
+  # Online source: fetches Binance aggTrades + CryptoHFTData L2 and merges it,
+  # same as execution_pwf.yaml. Do not point this at a pre-staged offline cache.
+  source: cryptol2_remote
+  strategies: [example_strategy, ofmr]
+  symbols: [BTCUSDT, ETHUSDT]
+  bar_seconds: 300.0
+  fee_bps: 4.0
+  starting_capital: 10000.0
+  periods_per_year: 252.0
+  n_splits: 6
+  purge_bars: 10
+  max_abs_correlation: 0.5
+  max_paths: 100000
+  n_bootstrap: 500
+  rpwf:
+    iterations: 100
+    seed: 84
+    min_chunks: 20
+    max_chunks: 50
+    min_chunk_folds: 1
+    max_chunk_folds: 4
+  walk_forward:
+    model_catalog: build/walkforward_models/catalog.json
+  remote_uets_db:
+    root: uets_db
+    symbol: BTCUSDT
+    start_date: "2025-06-28"
+    end_date: "2025-07-01" # exclusive
+    binance_market: um
+    download_workers: 4
+    tick_size: 0.1
+  cryptol2:
+    root: uets_db/ingest_parquet
+    symbol: BTCUSDT
+    path_glob: uets_db/ingest_parquet/{symbol}/merged/**/*.parquet
+    chunk_size: 10000
+  cryptol2_offline:
+    root: uets_db/matched
+    symbol: BTCUSDT
+    path_glob: uets_db/matched/{symbol}/merged_*.parquet

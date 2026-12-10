@@ -2909,10 +2909,12 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 name = "uets"
 version = "0.1.0"
 dependencies = [
+ "arrow",
  "binance",
  "bincode",
  "chrono",
  "libc",
+ "parquet",
  "pyo3",
  "reqwest",
  "rocksdb",
@@ -2969,10 +2971,8 @@ name = "uets_trades"
 version = "0.1.0"
 dependencies = [
  "approx",
- "arrow",
  "async-channel",
  "chrono",
- "parquet",
  "rayon",
  "rust_decimal",
  "serde",

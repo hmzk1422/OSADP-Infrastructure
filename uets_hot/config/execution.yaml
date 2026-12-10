@@ -3,7 +3,7 @@ allow_live_trading: false
 tickers: [] # pre-loaded strategy@asset tickers, e.g. ofmr@btcusdt, ofmr@ethusdt
 
 playback:
-  method: purged_walk_forward # set via execution_pwf.yaml, execution_mc.yaml, or execution_cpcv.yaml
+  method: purged_walk_forward # set via execution_pwf.yaml, execution_rpwf.yaml, execution_mc.yaml, or execution_cpcv.yaml
   source: cryptol2_remote # fetch Binance aggTrades + CryptoHFTData L2 automatically
   strategies: [example_strategy, ofmr]
   symbols: [BTCUSDT, ETHUSDT]
@@ -12,6 +12,14 @@ playback:
   n_splits: 6
   n_test_splits: 2
   playback_strategies: [] # pass strategy@ticker explicitly in playback mode
+
+  # mode: playback runs the same worker/execution pipeline as live-test; only
+  # the market source changes to a recorded canonical capture.
+  replay:
+    path: "" # uets_db/live_capture/{symbol}_<stamp>.jsonl; empty = newest matching file
+    capture_dir: uets_db/live_capture
+    speed: 0 # 0 = as fast as the file reads; 1 = real time; >1 faster
+    warmup_rows: 0 # 0 = warm up over the strategy's own lookback; >0 = that many rows
   n_bootstrap: 500 # Monte Carlo bootstrap paths drawn from fitted distribution
   max_paths: 100000
   workers: 0 # 0 uses all available CPU cores

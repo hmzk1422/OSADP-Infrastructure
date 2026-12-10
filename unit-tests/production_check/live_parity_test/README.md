@@ -25,10 +25,12 @@ cargo run --manifest-path unit-tests\production_check\live_parity_test\Cargo.tom
   --rust-program cargo `
   --rust-arg run `
   --rust-arg --manifest-path `
-  --rust-arg uets_tools\pipelines\uets_trades\Cargo.toml `
+  --rust-arg uets_hot\Cargo.toml `
   --rust-arg --bin `
-  --rust-arg playback_ofmr `
+  --rust-arg dev_test `
   --rust-arg -- `
+  --rust-arg playback `
+  --rust-arg --folds `
   --rust-arg --model `
   --rust-arg uets_hot\models\ofmr\trader.txt `
   --feature-cols Column_0,Column_1,Column_2,Column_3,Column_4,Column_5,Column_6,Column_7,Column_8,Column_9,Column_10,Column_11,Column_12,Column_13,Column_14 `
@@ -43,8 +45,9 @@ fixed by the runner. Output CSVs are written under
 
 `run_strategy_parity.py` selects the Python and Rust programs and schemas for
 each configured live strategy. OFMR compares the causal Python path with the
-Rust `playback_ofmr` binary. The reference strategy uses a tiny CSV fixture to
-show how to add a paired Python/Rust implementation:
+playback mode's `dev_test playback --folds` path. The reference strategy uses a
+tiny CSV fixture and a Rust integration test to show how to add a paired
+Python/Rust implementation:
 
 ```powershell
 python unit-tests\production_check\run_strategy_parity.py --strategy example_strategy

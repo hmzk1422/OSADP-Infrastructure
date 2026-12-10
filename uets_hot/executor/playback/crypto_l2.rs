@@ -48,7 +48,7 @@ use std::path::{Path, PathBuf};
 use arrow::array::{Array, BooleanArray, Float64Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use uets::core::feature::{
+use crate::core::feature::{
     CANON_AGG_IS_BUYER_MAKER, CANON_AGG_PRICE, CANON_AGG_QUANTITY, CANON_BEST_ASK_PRICE,
     CANON_BEST_ASK_QTY, CANON_BEST_BID_PRICE, CANON_BEST_BID_QTY, CanonicalIntegers,
     CanonicalValues, EVENT_TYPE_LOB, FeatureRow, ask_price_column, ask_qty_column,
@@ -335,7 +335,7 @@ pub struct CanonicalRow {
 /// Sort, deduplicate and carry marks forward through a decoded stream.
 ///
 /// Returns the deduplicated rows in playback order together with the
-/// [`MarketEvent`]s to feed a [`crate::playback::PlaybackBackend`].
+/// [`MarketEvent`]s in deterministic playback order.
 pub fn prepare_playback(rows: Vec<MergedRow>, symbol: &str) -> Playback {
     let mut rows = rows;
     let before_dedup = rows.len();
